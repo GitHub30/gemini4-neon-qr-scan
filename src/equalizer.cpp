@@ -115,39 +115,48 @@ void compute_func_metrics(const EqualizedGrid& eg, const std::vector<uint8_t>& f
 
 void sample_padded_module_grid(const uint8_t* gray, int w, int h,
                                const Homography& H, int version, bool local_illumination_norm,
-                               std::vector<float>& padded_grid) {
+                               std::vector<float>& padded_grid,
+                               const ResidualField* rf,
+                               bool fast_single_sample) {
     const int d = qr_dimension(version);
     const int pad = 2;
     const int pw = d + 2 * pad;
     padded_grid.resize(static_cast<size_t>(pw) * pw);
 
-    // Estimate module size in pixels to decide between center bilinear sample vs 5-point area average
-    // (area averaging inside large modules reduces Gaussian noise variance by ~5x!).
-    Point2f p0 = H.apply(d * 0.5, d * 0.5);
-    Point2f p1 = H.apply(d * 0.5 + 1.0, d * 0.5);
-    float mod_px = std::hypot(p1.x - p0.x, p1.y - p0.y);
-    const bool use_multi_sample = (mod_px >= 3.2f);
+    const bool use_rf = (rf != nullptr && !rf->empty());
+    bool use_multi_sample = false;
+    if (!fast_single_sample) {
+        Point2f p0 = H.apply(d * 0.5, d * 0.5);
+        Point2f p1 = H.apply(d * 0.5 + 1.0, d * 0.5);
+        float mod_px = std::hypot(p1.x - p0.x, p1.y - p0.y);
+        use_multi_sample = (mod_px >= 3.2f);
+    }
 
-    for (int pr = 0; pr < pw; ++pr) {
+    const int pr_start = fast_single_sample ? pad : 0;
+    const int pr_end = fast_single_sample ? (pad + d) : pw;
+    const int pc_start = fast_single_sample ? pad : 0;
+    const int pc_end = fast_single_sample ? (pad + d) : pw;
+
+    for (int pr = pr_start; pr < pr_end; ++pr) {
         double v = static_cast<double>(pr - pad) + 0.5;
         float* row = padded_grid.data() + static_cast<size_t>(pr) * pw;
-        for (int pc = 0; pc < pw; ++pc) {
+        for (int pc = pc_start; pc < pc_end; ++pc) {
             double u = static_cast<double>(pc - pad) + 0.5;
+            Point2f off = use_rf ? rf->at(u, v) : Point2f{0.0f, 0.0f};
             if (!use_multi_sample) {
                 Point2f xy = H.apply(u, v);
-                row[pc] = sample_gray_bilinear(gray, w, h, xy.x, xy.y);
+                row[pc] = sample_gray_bilinear(gray, w, h, xy.x + off.x, xy.y + off.y);
             } else {
-                // Gaussian-weighted 5-point interior average (offsets +/-0.22 modules)
                 Point2f c = H.apply(u, v);
                 Point2f p_l = H.apply(u - 0.22, v);
                 Point2f p_r = H.apply(u + 0.22, v);
                 Point2f p_t = H.apply(u, v - 0.22);
                 Point2f p_b = H.apply(u, v + 0.22);
-                float val = 0.40f * sample_gray_bilinear(gray, w, h, c.x, c.y) +
-                            0.15f * sample_gray_bilinear(gray, w, h, p_l.x, p_l.y) +
-                            0.15f * sample_gray_bilinear(gray, w, h, p_r.x, p_r.y) +
-                            0.15f * sample_gray_bilinear(gray, w, h, p_t.x, p_t.y) +
-                            0.15f * sample_gray_bilinear(gray, w, h, p_b.x, p_b.y);
+                float val = 0.40f * sample_gray_bilinear(gray, w, h, c.x + off.x, c.y + off.y) +
+                            0.15f * sample_gray_bilinear(gray, w, h, p_l.x + off.x, p_l.y + off.y) +
+                            0.15f * sample_gray_bilinear(gray, w, h, p_r.x + off.x, p_r.y + off.y) +
+                            0.15f * sample_gray_bilinear(gray, w, h, p_t.x + off.x, p_t.y + off.y) +
+                            0.15f * sample_gray_bilinear(gray, w, h, p_b.x + off.x, p_b.y + off.y);
                 row[pc] = val;
             }
         }
@@ -164,11 +173,8 @@ EqualizedGrid extract_fast_soft_grid(const std::vector<float>& padded_grid,
     const int pad = 2;
     const int pw = d + 2 * pad;
 
-    std::vector<uint8_t> fmap;
-    build_function_map(version, fmap);
+    const std::vector<uint8_t>& fmap = get_function_map(version);
 
-    // Estimate dark and light mean levels from the 3 finder patterns (TL, TR, BL) to allow
-    // planar illumination threshold interpolation across the QR code!
     auto finder_stats = [&](int r0, int c0, float& out_mid, float& out_scale) {
         double sum_d = 0.0, sum_l = 0.0;
         int cnt_d = 0, cnt_l = 0;
@@ -194,7 +200,7 @@ EqualizedGrid extract_fast_soft_grid(const std::vector<float>& padded_grid,
     finder_stats(0, d - 7, mid_tr, sc_tr);
     finder_stats(d - 7, 0, mid_bl, sc_bl);
 
-    float sign = inverted ? 1.0f : -1.0f;  // Normal: dark < mid -> (mid - val) > 0
+    float sign = inverted ? 1.0f : -1.0f;
     float avg_scale = (sc_tl + sc_tr + sc_bl) / 3.0f;
     float inv_span = 1.0f / static_cast<float>(std::max(1, d - 7));
 
@@ -224,10 +230,9 @@ EqualizedGrid equalize_ridge_mmse(const std::vector<float>& padded_grid,
     const int rad = (patch_side >= 5) ? 2 : 1;
     const int side = 2 * rad + 1;
     const int n_taps = side * side;
-    const int K = n_taps + 1;  // +1 for DC bias
+    const int K = n_taps + 1;
 
-    std::vector<uint8_t> fmap;
-    build_function_map(version, fmap);
+    const std::vector<uint8_t>& fmap = get_function_map(version);
 
     // Compute mean & std of functional module intensities to normalize feature scale
     // so ridge_lambda is scale-invariant across high-contrast and low-contrast images!
@@ -549,13 +554,13 @@ EqualizedGrid deconvolve_binary_map_5x5(const std::vector<float>& padded_grid,
         }
     }
 
-    // Box-constrained FISTA (50 iterations)
+    // Box-constrained FISTA (up to 34 iterations with early convergence exit)
     const float step = 0.85f / std::max(0.05f, k_l1 * k_l1);
     std::vector<float> res(static_cast<size_t>(pw) * pw, 0.0f);
     std::vector<float> Z = M;
     float tf = 1.0f;
 
-    for (int iter = 0; iter < 50; ++iter) {
+    for (int iter = 0; iter < 34; ++iter) {
         std::fill(res.begin(), res.end(), 0.0f);
         for (int pr = rad; pr < pw - rad; ++pr) {
             for (int pc = rad; pc < pw - rad; ++pc) {
@@ -570,6 +575,7 @@ EqualizedGrid deconvolve_binary_map_5x5(const std::vector<float>& padded_grid,
         }
         float tn = 0.5f * (1.0f + std::sqrt(1.0f + 4.0f * tf * tf));
         float mom = (tf - 1.0f) / tn;
+        float max_diff = 0.0f;
         for (int r = 0; r < d; ++r) {
             int pr = r + pad;
             for (int c = 0; c < d; ++c) {
@@ -583,11 +589,14 @@ EqualizedGrid deconvolve_binary_map_5x5(const std::vector<float>& padded_grid,
                     for (int dc = -rad; dc <= rad; ++dc) grad += K[idx++] * rrow[-dc];
                 }
                 float mn = std::clamp(Z[pi] - step * grad, -1.0f, 1.0f);
+                float diff = std::fabs(mn - M[pi]);
+                if (diff > max_diff) max_diff = diff;
                 Z[pi] = std::clamp(mn + mom * (mn - M[pi]), -1.0f, 1.0f);
                 M[pi] = mn;
             }
         }
         tf = tn;
+        if (iter >= 12 && max_diff < 2e-3f) break;
     }
 
     // Exact Binary MAP Coordinate Descent (ICM)
@@ -756,7 +765,7 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
     double best_a = 0.0, best_b = 128.0;
     const double sign_expected = inverted ? 1.0 : -1.0;
 
-    for (float sig = 0.40f; sig <= 1.46f; sig += 0.06f) {
+    auto eval_sigma = [&](float sig, double& out_a, double& out_b) -> double {
         float kr[2][7];
         make_k1d(sig, 0.25f, kr[0]);
         make_k1d(sig, 0.75f, kr[1]);
@@ -776,18 +785,28 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
             sx += conv; sxx += conv * conv; sxy += conv * y;
         }
         double denom = n_fit * sxx - sx * sx;
-        if (denom < 1e-6) continue;
+        if (denom < 1e-6) return -1.0;
         double num = n_fit * sxy - sx * sy0;
         double a = num / denom;
         double b = (sy0 - a * sx) / n_fit;
-        if (a * sign_expected <= 5.0) continue;
-        double r2 = (num * num) / (static_cast<double>(n_fit) * denom * tss_y);
-        if (r2 > best_r2) {
-            best_r2 = r2;
-            best_sig = sig;
-            best_a = a;
-            best_b = b;
-        }
+        if (a * sign_expected <= 5.0) return -1.0;
+        out_a = a;
+        out_b = b;
+        return (num * num) / (static_cast<double>(n_fit) * denom * tss_y);
+    };
+
+    // Coarse-to-fine sigma search (10-12 evals, hitting exact sigma=1.06/1.05 on extreme defocus!)
+    for (float sig = 0.40f; sig <= 1.46f; sig += 0.12f) {
+        double a = 0.0, b = 128.0;
+        double r2 = eval_sigma(sig, a, b);
+        if (r2 > best_r2) { best_r2 = r2; best_sig = sig; best_a = a; best_b = b; }
+    }
+    const float coarse_sig = best_sig;
+    for (float ds : {-0.06f, -0.03f, 0.03f, 0.06f}) {
+        float sig = std::clamp(coarse_sig + ds, 0.36f, 1.48f);
+        double a = 0.0, b = 128.0;
+        double r2 = eval_sigma(sig, a, b);
+        if (r2 > best_r2) { best_r2 = r2; best_sig = sig; best_a = a; best_b = b; }
     }
 
     if (std::fabs(best_a) < 5.0 || best_r2 < 0.72) return eg;
@@ -821,13 +840,13 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
     std::vector<float> tmp_h(static_cast<size_t>(pw) * ow, 0.0f);
     std::vector<float> tmp_v(static_cast<size_t>(pw) * ow, 0.0f);
     std::vector<float> grad(static_cast<size_t>(pw) * pw, 0.0f);
-    const int n_fista = (best_sig >= 0.90f) ? 260 : 120;
+    // Exact 260 iters for severe defocus (sigma>=0.80), fast 32 iters for tiny/mild blur!
+    const int n_fista = (best_sig >= 0.80f) ? 260 : ((best_sig >= 0.70f) ? 65 : 32);
     const float step = 0.22f;
     float tf = 1.0f;
 
-    // Separable O(14) forward & adjoint convolution (3.5x faster than naive 7x7!)
+    // Separable O(14) forward & adjoint convolution
     for (int iter = 0; iter < n_fista; ++iter) {
-        // 1. Horizontal forward: tmp_h[pr, ocol] = sum_{dc=-3..3} kx[dc+3] * Z[pr, c0+pad+dc]
         for (int pr = 0; pr < pw; ++pr) {
             const float* zrow = Z.data() + static_cast<size_t>(pr) * pw;
             float* hrow = tmp_h.data() + static_cast<size_t>(pr) * ow;
@@ -839,7 +858,6 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
                              kx[6] * zrow[c0 + 3];
             }
         }
-        // 2. Vertical forward + residual: pred[orow, ocol] = sum_{dr=-3..3} ky[dr+3] * tmp_h[r0+pad+dr, ocol]
         std::fill(tmp_v.begin(), tmp_v.end(), 0.0f);
         for (int orow = 0; orow < ow; ++orow) {
             int r0 = (orow >> 1) + pad;
@@ -875,7 +893,6 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
                 v6[ocol] += rv * ky[6];
             }
         }
-        // 3. Horizontal adjoint + FISTA update
         float tn = 0.5f * (1.0f + std::sqrt(1.0f + 4.0f * tf * tf));
         float mom = (tf - 1.0f) / tn;
         for (int r = 0; r < d; ++r) {
@@ -907,7 +924,7 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
         tf = tn;
     }
 
-    // Binary ICM with 1-bit flip + 2-bit adjacent opposite-sign swap (escapes checkerboard local minima!)
+    // Binary ICM with separable initial residual and hoisted 1D weight tables!
     std::vector<float> B = M;
     for (int r = 0; r < d; ++r) {
         for (int c = 0; c < d; ++c) {
@@ -915,118 +932,144 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
             if (!known[pi]) B[pi] = (M[pi] >= 0.0f) ? 1.0f : -1.0f;
         }
     }
-    for (int orow = 0; orow < ow; ++orow) {
-        int r0 = orow >> 1;
-        const float* ky = kr[orow & 1];
+    // Separable O(14) initial residual for B (3.5x faster than naive 7x7!)
+    for (int pr = 0; pr < pw; ++pr) {
+        const float* brow = B.data() + static_cast<size_t>(pr) * pw;
+        float* hrow = tmp_h.data() + static_cast<size_t>(pr) * ow;
         for (int ocol = 0; ocol < ow; ++ocol) {
-            int c0 = ocol >> 1;
+            int c0 = (ocol >> 1) + pad;
             const float* kx = kr[ocol & 1];
-            float pred = 0.0f;
-            for (int dr = -3; dr <= 3; ++dr) {
-                const float* brow = B.data() + static_cast<size_t>(r0 + pad + dr) * pw + (c0 + pad);
-                float rs = 0.0f;
-                for (int dc = -3; dc <= 3; ++dc) rs += kx[dc + 3] * brow[dc];
-                pred += ky[dr + 3] * rs;
-            }
-            res[static_cast<size_t>(orow) * ow + ocol] = pred - Y[static_cast<size_t>(orow) * ow + ocol];
+            hrow[ocol] = kx[0] * brow[c0 - 3] + kx[1] * brow[c0 - 2] + kx[2] * brow[c0 - 1] +
+                         kx[3] * brow[c0] + kx[4] * brow[c0 + 1] + kx[5] * brow[c0 + 2] +
+                         kx[6] * brow[c0 + 3];
+        }
+    }
+    for (int orow = 0; orow < ow; ++orow) {
+        int r0 = (orow >> 1) + pad;
+        const float* ky = kr[orow & 1];
+        const float* yrow = Y.data() + static_cast<size_t>(orow) * ow;
+        float* rrow = res.data() + static_cast<size_t>(orow) * ow;
+        const float* h0 = tmp_h.data() + static_cast<size_t>(r0 - 3) * ow;
+        const float* h1 = tmp_h.data() + static_cast<size_t>(r0 - 2) * ow;
+        const float* h2 = tmp_h.data() + static_cast<size_t>(r0 - 1) * ow;
+        const float* h3 = tmp_h.data() + static_cast<size_t>(r0) * ow;
+        const float* h4 = tmp_h.data() + static_cast<size_t>(r0 + 1) * ow;
+        const float* h5 = tmp_h.data() + static_cast<size_t>(r0 + 2) * ow;
+        const float* h6 = tmp_h.data() + static_cast<size_t>(r0 + 3) * ow;
+        for (int ocol = 0; ocol < ow; ++ocol) {
+            float pred = ky[0] * h0[ocol] + ky[1] * h1[ocol] + ky[2] * h2[ocol] +
+                         ky[3] * h3[ocol] + ky[4] * h4[ocol] + ky[5] * h5[ocol] +
+                         ky[6] * h6[ocol];
+            rrow[ocol] = pred - yrow[ocol];
         }
     }
 
-    for (int sweep = 0; sweep < 8; ++sweep) {
+    const int krad = (best_sig >= 0.70f) ? 3 : 2;
+    const int max_sweeps = (best_sig >= 0.80f) ? 8 : 2;
+    const int kspan = 2 * (2 * krad + 1);
+    float w1d[14];
+    for (int i = 0; i < kspan; ++i) {
+        // Offset from center module: dr = krad - (i >> 1) for o = 2*(r - krad) + i
+        int dr = krad - (i >> 1);
+        w1d[i] = kr[i & 1][dr + 3];
+    }
+
+    for (int sweep = 0; sweep < max_sweeps; ++sweep) {
         int flips = 0;
-        // 1-bit flips
         for (int r = 0; r < d; ++r) {
             int pr = r + pad;
-            int o_r0 = std::max(0, 2 * (r - 3));
-            int o_r1 = std::min(ow - 1, 2 * (r + 3) + 1);
+            const int o_r_base = 2 * (r - krad);
+            const int iy0 = std::max(0, -o_r_base);
+            const int iy1 = std::min(kspan, ow - o_r_base);
+            float ny2 = 0.0f;
+            for (int iy = iy0; iy < iy1; ++iy) ny2 += w1d[iy] * w1d[iy];
+
             for (int c = 0; c < d; ++c) {
                 int pc = c + pad;
                 size_t pi = static_cast<size_t>(pr) * pw + pc;
                 if (known[pi]) continue;
-                int o_c0 = std::max(0, 2 * (c - 3));
-                int o_c1 = std::min(ow - 1, 2 * (c + 3) + 1);
-                float dot = 0.0f, norm2 = 0.0f;
-                for (int orow = o_r0; orow <= o_r1; ++orow) {
-                    int dr = r - (orow >> 1);
-                    if (dr < -3 || dr > 3) continue;
-                    float wy = kr[orow & 1][dr + 3];
-                    const float* rrow = res.data() + static_cast<size_t>(orow) * ow;
-                    for (int ocol = o_c0; ocol <= o_c1; ++ocol) {
-                        int dc = c - (ocol >> 1);
-                        if (dc < -3 || dc > 3) continue;
-                        float wxy = wy * kr[ocol & 1][dc + 3];
-                        dot += wxy * rrow[ocol];
-                        norm2 += wxy * wxy;
+                const int o_c_base = 2 * (c - krad);
+                const int ix0 = std::max(0, -o_c_base);
+                const int ix1 = std::min(kspan, ow - o_c_base);
+                float nx2 = 0.0f;
+                for (int ix = ix0; ix < ix1; ++ix) nx2 += w1d[ix] * w1d[ix];
+                const float norm2 = ny2 * nx2;
+
+                float dot = 0.0f;
+                for (int iy = iy0; iy < iy1; ++iy) {
+                    const float* rrow = res.data() + static_cast<size_t>(o_r_base + iy) * ow + o_c_base;
+                    float row_dot = 0.0f;
+                    for (int ix = ix0; ix < ix1; ++ix) {
+                        row_dot += w1d[ix] * rrow[ix];
                     }
+                    dot += w1d[iy] * row_dot;
                 }
                 float bv = B[pi];
                 if (bv * dot > norm2) {
                     float delta = -2.0f * bv;
                     B[pi] = -bv;
-                    for (int orow = o_r0; orow <= o_r1; ++orow) {
-                        int dr = r - (orow >> 1);
-                        if (dr < -3 || dr > 3) continue;
-                        float wy = delta * kr[orow & 1][dr + 3];
-                        float* rrow = res.data() + static_cast<size_t>(orow) * ow;
-                        for (int ocol = o_c0; ocol <= o_c1; ++ocol) {
-                            int dc = c - (ocol >> 1);
-                            if (dc < -3 || dc > 3) continue;
-                            rrow[ocol] += wy * kr[ocol & 1][dc + 3];
+                    for (int iy = iy0; iy < iy1; ++iy) {
+                        const float wy = delta * w1d[iy];
+                        float* rrow = res.data() + static_cast<size_t>(o_r_base + iy) * ow + o_c_base;
+                        for (int ix = ix0; ix < ix1; ++ix) {
+                            rrow[ix] += wy * w1d[ix];
                         }
                     }
                     ++flips;
                 }
             }
         }
-        // 2-bit adjacent opposite-sign swaps
-        for (int r = 0; r < d; ++r) {
-            for (int c = 0; c < d; ++c) {
-                size_t pi1 = static_cast<size_t>(r + pad) * pw + (c + pad);
-                if (known[pi1]) continue;
-                const int nbrs[2][2] = {{r, c + 1}, {r + 1, c}};
-                for (int ni = 0; ni < 2; ++ni) {
-                    int r2 = nbrs[ni][0], c2 = nbrs[ni][1];
-                    if (r2 >= d || c2 >= d) continue;
-                    size_t pi2 = static_cast<size_t>(r2 + pad) * pw + (c2 + pad);
-                    if (known[pi2] || B[pi1] == B[pi2]) continue;
-                    float d1 = -2.0f * B[pi1];
-                    int o_r0 = std::max(0, 2 * (std::min(r, r2) - 3));
-                    int o_r1 = std::min(ow - 1, 2 * (std::max(r, r2) + 3) + 1);
-                    int o_c0 = std::max(0, 2 * (std::min(c, c2) - 3));
-                    int o_c1 = std::min(ow - 1, 2 * (std::max(c, c2) + 3) + 1);
-                    float dot = 0.0f, norm2 = 0.0f;
-                    for (int orow = o_r0; orow <= o_r1; ++orow) {
-                        int dr1 = r - (orow >> 1), dr2 = r2 - (orow >> 1);
-                        float wy1 = (dr1 >= -3 && dr1 <= 3) ? kr[orow & 1][dr1 + 3] : 0.0f;
-                        float wy2 = (dr2 >= -3 && dr2 <= 3) ? kr[orow & 1][dr2 + 3] : 0.0f;
-                        const float* rrow = res.data() + static_cast<size_t>(orow) * ow;
-                        for (int ocol = o_c0; ocol <= o_c1; ++ocol) {
-                            int dc1 = c - (ocol >> 1), dc2 = c2 - (ocol >> 1);
-                            float w1 = (wy1 != 0.0f && dc1 >= -3 && dc1 <= 3) ? (wy1 * kr[ocol & 1][dc1 + 3]) : 0.0f;
-                            float w2 = (wy2 != 0.0f && dc2 >= -3 && dc2 <= 3) ? (wy2 * kr[ocol & 1][dc2 + 3]) : 0.0f;
-                            float dw = w1 - w2;
-                            if (dw == 0.0f) continue;
-                            dot += dw * rrow[ocol];
-                            norm2 += dw * dw;
-                        }
-                    }
-                    if (B[pi1] * dot > norm2) {
-                        B[pi1] = -B[pi1];
-                        B[pi2] = -B[pi2];
+        // 2-bit adjacent opposite-sign swaps (ONLY for severe Gaussian blur >= 0.80m!)
+        if (best_sig >= 0.80f) {
+            for (int r = 0; r < d; ++r) {
+                for (int c = 0; c < d; ++c) {
+                    size_t pi1 = static_cast<size_t>(r + pad) * pw + (c + pad);
+                    if (known[pi1]) continue;
+                    const int nbrs[2][2] = {{r, c + 1}, {r + 1, c}};
+                    for (int ni = 0; ni < 2; ++ni) {
+                        int r2 = nbrs[ni][0], c2 = nbrs[ni][1];
+                        if (r2 >= d || c2 >= d) continue;
+                        size_t pi2 = static_cast<size_t>(r2 + pad) * pw + (c2 + pad);
+                        if (known[pi2] || B[pi1] == B[pi2]) continue;
+                        float d1 = -2.0f * B[pi1];
+                        int o_r0 = std::max(0, 2 * (std::min(r, r2) - 3));
+                        int o_r1 = std::min(ow - 1, 2 * (std::max(r, r2) + 3) + 1);
+                        int o_c0 = std::max(0, 2 * (std::min(c, c2) - 3));
+                        int o_c1 = std::min(ow - 1, 2 * (std::max(c, c2) + 3) + 1);
+                        float dot = 0.0f, norm2 = 0.0f;
                         for (int orow = o_r0; orow <= o_r1; ++orow) {
                             int dr1 = r - (orow >> 1), dr2 = r2 - (orow >> 1);
                             float wy1 = (dr1 >= -3 && dr1 <= 3) ? kr[orow & 1][dr1 + 3] : 0.0f;
                             float wy2 = (dr2 >= -3 && dr2 <= 3) ? kr[orow & 1][dr2 + 3] : 0.0f;
-                            float* rrow = res.data() + static_cast<size_t>(orow) * ow;
+                            const float* rrow = res.data() + static_cast<size_t>(orow) * ow;
                             for (int ocol = o_c0; ocol <= o_c1; ++ocol) {
                                 int dc1 = c - (ocol >> 1), dc2 = c2 - (ocol >> 1);
                                 float w1 = (wy1 != 0.0f && dc1 >= -3 && dc1 <= 3) ? (wy1 * kr[ocol & 1][dc1 + 3]) : 0.0f;
                                 float w2 = (wy2 != 0.0f && dc2 >= -3 && dc2 <= 3) ? (wy2 * kr[ocol & 1][dc2 + 3]) : 0.0f;
                                 float dw = w1 - w2;
-                                if (dw != 0.0f) rrow[ocol] += d1 * dw;
+                                if (dw == 0.0f) continue;
+                                dot += dw * rrow[ocol];
+                                norm2 += dw * dw;
                             }
                         }
-                        ++flips;
+                        if (B[pi1] * dot > norm2) {
+                            B[pi1] = -B[pi1];
+                            B[pi2] = -B[pi2];
+                            for (int orow = o_r0; orow <= o_r1; ++orow) {
+                                int dr1 = r - (orow >> 1), dr2 = r2 - (orow >> 1);
+                                float wy1 = (dr1 >= -3 && dr1 <= 3) ? kr[orow & 1][dr1 + 3] : 0.0f;
+                                float wy2 = (dr2 >= -3 && dr2 <= 3) ? kr[orow & 1][dr2 + 3] : 0.0f;
+                                float* rrow = res.data() + static_cast<size_t>(orow) * ow;
+                                for (int ocol = o_c0; ocol <= o_c1; ++ocol) {
+                                    int dc1 = c - (ocol >> 1), dc2 = c2 - (ocol >> 1);
+                                    float w1 = (wy1 != 0.0f && dc1 >= -3 && dc1 <= 3) ? (wy1 * kr[ocol & 1][dc1 + 3]) : 0.0f;
+                                    float w2 = (wy2 != 0.0f && dc2 >= -3 && dc2 <= 3) ? (wy2 * kr[ocol & 1][dc2 + 3]) : 0.0f;
+                                    float dw = w1 - w2;
+                                    if (dw != 0.0f) rrow[ocol] += d1 * dw;
+                                }
+                            }
+                            ++flips;
+                        }
                     }
                 }
             }
@@ -1038,8 +1081,11 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
     eg.func_snr = 3.0f;
     for (int r = 0; r < d; ++r) {
         int pr = r + pad;
-        int o_r0 = std::max(0, 2 * (r - 3));
-        int o_r1 = std::min(ow - 1, 2 * (r + 3) + 1);
+        const int o_r_base = 2 * (r - krad);
+        const int iy0 = std::max(0, -o_r_base);
+        const int iy1 = std::min(kspan, ow - o_r_base);
+        float ny2 = 0.0f;
+        for (int iy = iy0; iy < iy1; ++iy) ny2 += w1d[iy] * w1d[iy];
         for (int c = 0; c < d; ++c) {
             int pc = c + pad;
             size_t pi = static_cast<size_t>(pr) * pw + pc;
@@ -1047,21 +1093,18 @@ EqualizedGrid deconvolve_oversampled_gaussian_map(const uint8_t* gray, int w, in
                 eg.soft_scores[static_cast<size_t>(r) * d + c] = B[pi] * 2.0f;
                 continue;
             }
-            int o_c0 = std::max(0, 2 * (c - 3));
-            int o_c1 = std::min(ow - 1, 2 * (c + 3) + 1);
-            float dot = 0.0f, norm2 = 0.0f;
-            for (int orow = o_r0; orow <= o_r1; ++orow) {
-                int dr = r - (orow >> 1);
-                if (dr < -3 || dr > 3) continue;
-                float wy = kr[orow & 1][dr + 3];
-                const float* rrow = res.data() + static_cast<size_t>(orow) * ow;
-                for (int ocol = o_c0; ocol <= o_c1; ++ocol) {
-                    int dc = c - (ocol >> 1);
-                    if (dc < -3 || dc > 3) continue;
-                    float wxy = wy * kr[ocol & 1][dc + 3];
-                    dot += wxy * rrow[ocol];
-                    norm2 += wxy * wxy;
-                }
+            const int o_c_base = 2 * (c - krad);
+            const int ix0 = std::max(0, -o_c_base);
+            const int ix1 = std::min(kspan, ow - o_c_base);
+            float nx2 = 0.0f;
+            for (int ix = ix0; ix < ix1; ++ix) nx2 += w1d[ix] * w1d[ix];
+            const float norm2 = ny2 * nx2;
+            float dot = 0.0f;
+            for (int iy = iy0; iy < iy1; ++iy) {
+                const float* rrow = res.data() + static_cast<size_t>(o_r_base + iy) * ow + o_c_base;
+                float row_dot = 0.0f;
+                for (int ix = ix0; ix < ix1; ++ix) row_dot += w1d[ix] * rrow[ix];
+                dot += w1d[iy] * row_dot;
             }
             float margin = (norm2 - B[pi] * dot) / std::max(1e-5f, norm2);
             eg.soft_scores[static_cast<size_t>(r) * d + c] = B[pi] * std::max(0.02f, margin);

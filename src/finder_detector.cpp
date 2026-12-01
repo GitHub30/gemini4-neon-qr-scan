@@ -5,28 +5,50 @@
 #include <cmath>
 #include <cstring>
 
+#include "neonqr/simd.hpp"
+
+#if defined(NEONQR_SIMD_AVX2)
+#include <immintrin.h>
+#elif defined(NEONQR_SIMD_SSE)
+#include <emmintrin.h>
+#elif defined(NEONQR_SIMD_WASM128)
+#include <wasm_simd128.h>
+#endif
+
 namespace neonqr::detail {
 
 namespace {
 
+// Fast integer-gated, edge-to-edge threshold-bias-invariant 1:1:3:1:1 ratio test.
 inline bool check_ratio_binary(const int c[5], bool relaxed_tiny) noexcept {
-    int total = c[0] + c[1] + c[2] + c[3] + c[4];
+    const int total = c[0] + c[1] + c[2] + c[3] + c[4];
     if (total < 7) return false;
+    // Ultra-fast 2-cycle integer pre-filter: center bar c[2] must be ~3/7 of total
+    if (c[2] * 3 < total || c[2] * 7 > total * 5) return false;
+    if (total < 14) {
+        if (c[2] < 2) return false;
+        if (!relaxed_tiny && total <= 10 && (c[0] > 3 || c[1] > 3 || c[3] > 3 || c[4] > 3)) {
+            return false;
+        }
+    }
 
-    float m = static_cast<float>(total) / 7.0f;
-    // For tiny modules (m < 2.5 px), pixel quantization is +/-0.5..0.8 px per run!
-    float max_var = relaxed_tiny
-                        ? std::max(0.85f, m * 0.62f)
-                        : std::max(0.65f, m * 0.52f);
-    float max_var_center = relaxed_tiny
-                               ? std::max(1.35f, m * 1.45f)
-                               : std::max(1.05f, m * 1.25f);
+    const float e1 = static_cast<float>(c[0] + c[1]);
+    const float e2 = static_cast<float>(c[1] + c[2]);
+    const float e3 = static_cast<float>(c[2] + c[3]);
+    const float e4 = static_cast<float>(c[3] + c[4]);
+    const float m = (e1 + e2 + e3 + e4) * (1.0f / 12.0f);
+    if (m < 0.85f) return false;
 
-    if (std::fabs(static_cast<float>(c[0]) - m) > max_var) return false;
-    if (std::fabs(static_cast<float>(c[1]) - m) > max_var) return false;
-    if (std::fabs(static_cast<float>(c[2]) - 3.0f * m) > max_var_center) return false;
-    if (std::fabs(static_cast<float>(c[3]) - m) > max_var) return false;
-    if (std::fabs(static_cast<float>(c[4]) - m) > max_var) return false;
+    const float tol2 = relaxed_tiny ? (0.78f * m + 0.65f) : (0.58f * m + 0.50f);
+    const float tol4 = relaxed_tiny ? (1.28f * m + 0.70f) : (0.95f * m + 0.55f);
+    if (std::fabs(e1 - 2.0f * m) > tol2 || std::fabs(e4 - 2.0f * m) > tol2) return false;
+    if (std::fabs(e2 - 4.0f * m) > tol4 || std::fabs(e3 - 4.0f * m) > tol4) return false;
+
+    const float lo = 0.30f * m - 0.60f;
+    const float hi = (relaxed_tiny ? 2.15f : 1.90f) * m + 0.75f;
+    if (c[0] < lo || c[1] < lo || c[3] < lo || c[4] < lo) return false;
+    if (c[0] > hi || c[1] > hi || c[3] > hi || c[4] > hi) return false;
+    if (c[2] < (relaxed_tiny ? 1.65f : 1.90f) * m - 0.60f || c[2] > 4.4f * m + 0.75f) return false;
     return true;
 }
 
@@ -45,107 +67,148 @@ inline bool check_ratio_float(const float w[5], float& out_m) noexcept {
     return true;
 }
 
-inline float cross_check_vertical_bin(const uint8_t* bin, int w, int h,
-                                      int start_y, int center_x, int max_center_run,
-                                      int orig_total, bool relaxed_tiny,
-                                      float& out_mod_size) noexcept {
-    if (center_x < 0 || center_x >= w || start_y < 0 || start_y >= h) return -1.0f;
-    if (bin[static_cast<size_t>(start_y) * w + center_x] == 0) return -1.0f;
+// Single-load SIMD bitmask RLE extractor (32 px/load AVX2, 16 px/load SSE/WASM128).
+// Extracts ALL run boundaries inside each vector register via edge bitmask + ctz without reloading!
+inline int scan_row_runs_simd(const uint8_t* row, int w, int* run_start, int* run_len,
+                              bool& first_dark) noexcept {
+    if (w <= 0) {
+        first_dark = false;
+        return 0;
+    }
+    uint32_t prev_bit = (row[0] != 0) ? 1U : 0U;
+    first_dark = (prev_bit != 0);
+    int run_st = 0;
+    int nruns = 0;
+    int x = 0;
 
-    int c[5] = {0, 0, 0, 0, 0};
-    int y = start_y;
-    // Count center dark upwards
-    while (y >= 0 && bin[static_cast<size_t>(y) * w + center_x] != 0) {
-        ++c[2];
-        --y;
+#if defined(NEONQR_SIMD_AVX2)
+    const __m256i vzero = _mm256_setzero_si256();
+    for (; x + 32 <= w; x += 32) {
+        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + x));
+        uint32_t mask = ~static_cast<uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, vzero)));
+        uint32_t edges = mask ^ ((mask << 1) | prev_bit);
+        prev_bit = mask >> 31;
+        while (edges) {
+            int pos = x + __builtin_ctz(edges);
+            run_start[nruns] = run_st;
+            run_len[nruns] = pos - run_st;
+            ++nruns;
+            run_st = pos;
+            edges &= edges - 1;
+        }
     }
-    if (y < 0) return -1.0f;
-    while (y >= 0 && bin[static_cast<size_t>(y) * w + center_x] == 0 && c[1] <= max_center_run) {
-        ++c[1];
-        --y;
+#elif defined(NEONQR_SIMD_SSE)
+    const __m128i vzero = _mm_setzero_si128();
+    for (; x + 16 <= w; x += 16) {
+        __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + x));
+        uint32_t mask = (static_cast<uint32_t>(_mm_movemask_epi8(_mm_cmpeq_epi8(v, vzero))) ^ 0xFFFFU) & 0xFFFFU;
+        uint32_t edges = (mask ^ ((mask << 1) | prev_bit)) & 0xFFFFU;
+        prev_bit = mask >> 15;
+        while (edges) {
+            int pos = x + __builtin_ctz(edges);
+            run_start[nruns] = run_st;
+            run_len[nruns] = pos - run_st;
+            ++nruns;
+            run_st = pos;
+            edges &= edges - 1;
+        }
     }
-    if (y < 0 || c[1] > max_center_run) return -1.0f;
-    while (y >= 0 && bin[static_cast<size_t>(y) * w + center_x] != 0 && c[0] <= max_center_run) {
-        ++c[0];
-        --y;
+#elif defined(NEONQR_SIMD_WASM128)
+    const v128_t vzero = wasm_i8x16_splat(0);
+    for (; x + 16 <= w; x += 16) {
+        v128_t v = wasm_v128_load(row + x);
+        uint32_t mask = (static_cast<uint32_t>(wasm_i8x16_bitmask(wasm_i8x16_eq(v, vzero))) ^ 0xFFFFU) & 0xFFFFU;
+        uint32_t edges = (mask ^ ((mask << 1) | prev_bit)) & 0xFFFFU;
+        prev_bit = mask >> 15;
+        while (edges) {
+            int pos = x + __builtin_ctz(edges);
+            run_start[nruns] = run_st;
+            run_len[nruns] = pos - run_st;
+            ++nruns;
+            run_st = pos;
+            edges &= edges - 1;
+        }
     }
-    if (c[0] > max_center_run) return -1.0f;
-
-    // Count downwards from start_y + 1
-    y = start_y + 1;
-    while (y < h && bin[static_cast<size_t>(y) * w + center_x] != 0) {
-        ++c[2];
-        ++y;
+#endif
+    for (; x < w; ++x) {
+        uint32_t b = (row[x] != 0) ? 1U : 0U;
+        if (b != prev_bit) {
+            run_start[nruns] = run_st;
+            run_len[nruns] = x - run_st;
+            ++nruns;
+            run_st = x;
+            prev_bit = b;
+        }
     }
-    if (y >= h) return -1.0f;
-    while (y < h && bin[static_cast<size_t>(y) * w + center_x] == 0 && c[3] <= max_center_run) {
-        ++c[3];
-        ++y;
-    }
-    if (y >= h || c[3] > max_center_run) return -1.0f;
-    while (y < h && bin[static_cast<size_t>(y) * w + center_x] != 0 && c[4] <= max_center_run) {
-        ++c[4];
-        ++y;
-    }
-    if (c[4] > max_center_run) return -1.0f;
-
-    int total = c[0] + c[1] + c[2] + c[3] + c[4];
-    if (5 * std::abs(total - orig_total) >= 3 * orig_total) return -1.0f;
-    if (!check_ratio_binary(c, relaxed_tiny)) return -1.0f;
-
-    out_mod_size = static_cast<float>(total) / 7.0f;
-    return static_cast<float>(y - c[4] - c[3]) - static_cast<float>(c[2]) * 0.5f;
+    run_start[nruns] = run_st;
+    run_len[nruns] = w - run_st;
+    return nruns + 1;
 }
 
-inline float cross_check_horizontal_bin(const uint8_t* bin, int w, int h,
-                                        int start_x, int center_y, int max_center_run,
-                                        int orig_total, bool relaxed_tiny,
-                                        float& out_mod_size) noexcept {
-    if (start_x < 0 || start_x >= w || center_y < 0 || center_y >= h) return -1.0f;
-    const uint8_t* row = bin + static_cast<size_t>(center_y) * w;
-    if (row[start_x] == 0) return -1.0f;
+// Generic binary cross-check along step (dx, dy) from a dark pixel (x, y).
+inline bool cross_check_dir_bin(const uint8_t* bin, int w, int h,
+                                int start_x, int start_y, int dx, int dy,
+                                int max_run, int c[5], float& out_center_off,
+                                uint8_t dark_val = 255) noexcept {
+    if (start_x < 0 || start_x >= w || start_y < 0 || start_y >= h) return false;
+    if (bin[static_cast<size_t>(start_y) * w + start_x] != dark_val) return false;
 
-    int c[5] = {0, 0, 0, 0, 0};
-    int x = start_x;
-    while (x >= 0 && row[x] != 0) {
-        ++c[2];
-        --x;
+    const int max_center = 3 * max_run + 3;
+    int x = start_x, y = start_y, cnt = 0;
+    while (x >= 0 && x < w && y >= 0 && y < h && bin[static_cast<size_t>(y) * w + x] == dark_val) {
+        if (++cnt > max_center) return false;
+        x -= dx; y -= dy;
     }
-    if (x < 0) return -1.0f;
-    while (x >= 0 && row[x] == 0 && c[1] <= max_center_run) {
-        ++c[1];
-        --x;
-    }
-    if (x < 0 || c[1] > max_center_run) return -1.0f;
-    while (x >= 0 && row[x] != 0 && c[0] <= max_center_run) {
-        ++c[0];
-        --x;
-    }
-    if (c[0] > max_center_run) return -1.0f;
+    int c2b = cnt;
+    if (x < 0 || x >= w || y < 0 || y >= h) return false;
 
-    x = start_x + 1;
-    while (x < w && row[x] != 0) {
-        ++c[2];
-        ++x;
+    cnt = 0;
+    while (x >= 0 && x < w && y >= 0 && y < h && bin[static_cast<size_t>(y) * w + x] != dark_val) {
+        if (++cnt > max_run) return false;
+        x -= dx; y -= dy;
     }
-    if (x >= w) return -1.0f;
-    while (x < w && row[x] == 0 && c[3] <= max_center_run) {
-        ++c[3];
-        ++x;
-    }
-    if (x >= w || c[3] > max_center_run) return -1.0f;
-    while (x < w && row[x] != 0 && c[4] <= max_center_run) {
-        ++c[4];
-        ++x;
-    }
-    if (c[4] > max_center_run) return -1.0f;
+    if (x < 0 || x >= w || y < 0 || y >= h) return false;
+    int c1 = cnt;
 
-    int total = c[0] + c[1] + c[2] + c[3] + c[4];
-    if (5 * std::abs(total - orig_total) >= 3 * orig_total) return -1.0f;
-    if (!check_ratio_binary(c, relaxed_tiny)) return -1.0f;
+    cnt = 0;
+    while (x >= 0 && x < w && y >= 0 && y < h && bin[static_cast<size_t>(y) * w + x] == dark_val) {
+        if (++cnt > max_run) return false;
+        x -= dx; y -= dy;
+    }
+    int c0 = cnt;
+    if (c0 == 0) return false;
 
-    out_mod_size = static_cast<float>(total) / 7.0f;
-    return static_cast<float>(x - c[4] - c[3]) - static_cast<float>(c[2]) * 0.5f;
+    x = start_x + dx;
+    y = start_y + dy;
+    cnt = 0;
+    while (x >= 0 && x < w && y >= 0 && y < h && bin[static_cast<size_t>(y) * w + x] == dark_val) {
+        if (++cnt > max_center) return false;
+        x += dx; y += dy;
+    }
+    int c2f = cnt;
+    if (x < 0 || x >= w || y < 0 || y >= h) return false;
+
+    cnt = 0;
+    while (x >= 0 && x < w && y >= 0 && y < h && bin[static_cast<size_t>(y) * w + x] != dark_val) {
+        if (++cnt > max_run) return false;
+        x += dx; y += dy;
+    }
+    if (x < 0 || x >= w || y < 0 || y >= h) return false;
+    int c3 = cnt;
+
+    cnt = 0;
+    while (x >= 0 && x < w && y >= 0 && y < h && bin[static_cast<size_t>(y) * w + x] == dark_val) {
+        if (++cnt > max_run) return false;
+        x += dx; y += dy;
+    }
+    int c4 = cnt;
+    if (c4 == 0) return false;
+
+    c[0] = c0; c[1] = c1; c[2] = c2b + c2f; c[3] = c3; c[4] = c4;
+    float c_run = static_cast<float>(c2f - (c2b - 1)) * 0.5f;
+    float c_all = static_cast<float>((c2f + c3 + c4) - (c2b - 1 + c1 + c0)) * 0.5f;
+    out_center_off = 0.5f * (c_run + c_all);
+    return true;
 }
 
 inline void add_or_merge_candidate(std::vector<FinderCandidate>& list,
@@ -261,8 +324,6 @@ float eval_finder_ring_score(const uint8_t* gray, int w, int h,
 }
 
 void refine_finder_subpixel(const uint8_t* gray, int w, int h, FinderCandidate& fc) noexcept {
-    // Refine center (cx, cy) via 2D grayscale parabolic / local hill-climbing on the finder ring contrast
-    // and subpixel inner-core centroid.
     float cx = fc.x;
     float cy = fc.y;
     float m = fc.module_size;
@@ -270,7 +331,6 @@ void refine_finder_subpixel(const uint8_t* gray, int w, int h, FinderCandidate& 
         return;
     }
 
-    // Refine center using local dark/light centroid of the inner 3x3 core (radius 1.4m)
     float s_core = sample_gray_bilinear(gray, w, h, cx, cy);
     float s_ring = 0.25f * (sample_gray_bilinear(gray, w, h, cx + 2.0f * m, cy) +
                             sample_gray_bilinear(gray, w, h, cx - 2.0f * m, cy) +
@@ -282,7 +342,6 @@ void refine_finder_subpixel(const uint8_t* gray, int w, int h, FinderCandidate& 
 
     float thresh = 0.5f * (s_core + s_ring);
 
-    // 2 iterations of subpixel weighted centroid within 2.1*m window
     for (int iter = 0; iter < 2; ++iter) {
         float sum_w = 0.0f;
         float sum_x = 0.0f;
@@ -293,7 +352,7 @@ void refine_finder_subpixel(const uint8_t* gray, int w, int h, FinderCandidate& 
             for (float dx = -rad; dx <= rad + 1e-4f; dx += step) {
                 if (dx * dx + dy * dy > rad * rad) continue;
                 float val = sample_gray_bilinear(gray, w, h, cx + dx, cy + dy);
-                float weight = sign * (thresh - val);  // positive for dark core pixels
+                float weight = sign * (thresh - val);
                 if (weight > 0.0f) {
                     sum_w += weight;
                     sum_x += weight * (cx + dx);
@@ -321,119 +380,224 @@ void refine_finder_subpixel(const uint8_t* gray, int w, int h, FinderCandidate& 
 
 std::vector<FinderCandidate> detect_finders_binary(
     const uint8_t* bin, const uint8_t* gray, int w, int h,
-    int row_step, bool relaxed_tiny, bool inverted) {
+    int row_step, bool relaxed_tiny, bool inverted,
+    std::vector<FinderCandidate>* weak_seeds_out,
+    bool invert_bin) {
     std::vector<FinderCandidate> out;
     if (w < 15 || h < 15) return out;
     if (row_step < 1) row_step = 1;
+    const uint8_t dark_val = invert_bin ? 0 : 255;
 
-    for (int y = row_step / 2; y < h; y += row_step) {
-        const uint8_t* row = bin + static_cast<size_t>(y) * w;
-        int state[5] = {0, 0, 0, 0, 0};
-        int cur = 0;
+    // Zero-heap-alloc O(1) spatial hash grid (16x16 px cells) using flat intrusive linked list!
+    static constexpr int kCell = 16;
+    static constexpr int kMaxOut = 192;
+    const int gw = (w / kCell) + 1;
+    const int gh = (h / kCell) + 1;
+    const size_t gsz = static_cast<size_t>(gw) * gh;
+    thread_local std::vector<int> grid_head;
+    if (grid_head.size() < gsz) {
+        grid_head.assign(gsz, -1);
+    }
+    int node_next[kMaxOut];
+    int touched_cells[kMaxOut];
+    int n_touched = 0;
 
-        for (int x = 0; x < w; ++x) {
-            // Ultra-fast 8-pixel skip over uniform white background when in light states
-            if ((cur & 1) == 1 && row[x] == 0) {
-                while (x + 8 <= w) {
-                    uint64_t chunk = 0;
-                    std::memcpy(&chunk, row + x, 8);
-                    if (chunk != 0) break;
-                    state[cur] += 8;
-                    x += 8;
-                }
-                if (x >= w) break;
-            } else if (cur == 0 && state[0] == 0 && row[x] == 0) {
-                while (x + 8 <= w) {
-                    uint64_t chunk = 0;
-                    std::memcpy(&chunk, row + x, 8);
-                    if (chunk != 0) break;
-                    x += 8;
-                }
-                if (x >= w) break;
-            }
+    auto cell_x = [&](float x) noexcept { return std::clamp(static_cast<int>(x) / kCell, 0, gw - 1); };
+    auto cell_y = [&](float y) noexcept { return std::clamp(static_cast<int>(y) / kCell, 0, gh - 1); };
 
-            bool dark = (row[x] != 0);
-            if (dark) {
-                if ((cur & 1) == 1) ++cur;
-                ++state[cur];
-            } else {
-                if ((cur & 1) == 0) {
-                    if (cur == 4) {
-                        if (check_ratio_binary(state, relaxed_tiny)) {
-                            int total = state[0] + state[1] + state[2] + state[3] + state[4];
-                            float cx_est = static_cast<float>(x - state[4] - state[3]) -
-                                           static_cast<float>(state[2]) * 0.5f;
-                            int cxi = static_cast<int>(cx_est);
-                            float mod_v = 0.0f;
-                            float cy = cross_check_vertical_bin(bin, w, h, y, cxi, state[2], total,
-                                                                relaxed_tiny, mod_v);
-                            if (cy >= 0.0f) {
-                                float mod_h = 0.0f;
-                                float cx = cross_check_horizontal_bin(
-                                    bin, w, h, cxi, static_cast<int>(cy), state[2], total,
-                                    relaxed_tiny, mod_h);
-                                if (cx >= 0.0f) {
-                                    float m = 0.5f * (mod_v + mod_h);
-                                    float ring = gray
-                                                     ? eval_finder_ring_score(gray, w, h, cx, cy, m, inverted)
-                                                     : 20.0f;
-                                    if (ring > 3.0f || (relaxed_tiny && ring > 1.0f)) {
-                                        add_or_merge_candidate(out, cx, cy, m, ring, inverted);
-                                    }
-                                }
-                            }
-                            state[0] = state[2];
-                            state[1] = state[3];
-                            state[2] = state[4];
-                            state[3] = 1;
-                            state[4] = 0;
-                            cur = 3;
-                        } else {
-                            state[0] = state[2];
-                            state[1] = state[3];
-                            state[2] = state[4];
-                            state[3] = 1;
-                            state[4] = 0;
-                            cur = 3;
-                        }
-                    } else {
-                        ++cur;
-                        ++state[cur];
+    auto try_absorb = [&](float hx, float hy, float mh) -> bool {
+        if (out.empty()) return false;
+        const float rx = 2.0f * mh + 1.5f;
+        const float ry = 2.6f * mh + 1.5f;
+        const int x0 = cell_x(hx - rx), x1 = cell_x(hx + rx);
+        const int y0 = cell_y(hy - ry), y1 = cell_y(hy + ry);
+        for (int cy = y0; cy <= y1; ++cy) {
+            const int* row_h = grid_head.data() + static_cast<size_t>(cy) * gw;
+            for (int cx = x0; cx <= x1; ++cx) {
+                for (int idx = row_h[cx]; idx >= 0; idx = node_next[idx]) {
+                    FinderCandidate& f = out[static_cast<size_t>(idx)];
+                    const float lim = std::max(f.module_size, mh);
+                    if (std::fabs(hx - f.x) < 1.25f * lim + 1.0f &&
+                        std::fabs(hy - f.y) < 2.0f * lim + 1.0f &&
+                        mh < 1.85f * f.module_size && f.module_size < 1.85f * mh) {
+                        ++f.count;
+                        return true;
                     }
-                } else {
-                    ++state[cur];
                 }
             }
         }
-        // Check end of row if state ended on dark run 4
-        if (cur == 4 && check_ratio_binary(state, relaxed_tiny)) {
-            int total = state[0] + state[1] + state[2] + state[3] + state[4];
-            float cx_est = static_cast<float>(w - state[4] - state[3]) -
-                           static_cast<float>(state[2]) * 0.5f;
-            int cxi = static_cast<int>(cx_est);
-            float mod_v = 0.0f;
-            float cy = cross_check_vertical_bin(bin, w, h, y, cxi, state[2], total, relaxed_tiny, mod_v);
-            if (cy >= 0.0f) {
-                float mod_h = 0.0f;
-                float cx = cross_check_horizontal_bin(bin, w, h, cxi, static_cast<int>(cy),
-                                                      state[2], total, relaxed_tiny, mod_h);
-                if (cx >= 0.0f) {
-                    float m = 0.5f * (mod_v + mod_h);
-                    float ring = gray ? eval_finder_ring_score(gray, w, h, cx, cy, m, inverted) : 20.0f;
-                    if (ring > 2.0f) {
-                        add_or_merge_candidate(out, cx, cy, m, ring, inverted);
+        return false;
+    };
+
+    auto add_confirmed = [&](float cx, float cy, float m, float score) {
+        if (!out.empty()) {
+            const float rad = 1.6f * m + 1.5f;
+            const int x0 = cell_x(cx - rad), x1 = cell_x(cx + rad);
+            const int y0 = cell_y(cy - rad), y1 = cell_y(cy + rad);
+            for (int gy = y0; gy <= y1; ++gy) {
+                const int* row_h = grid_head.data() + static_cast<size_t>(gy) * gw;
+                for (int gx = x0; gx <= x1; ++gx) {
+                    for (int idx = row_h[gx]; idx >= 0; idx = node_next[idx]) {
+                        FinderCandidate& f = out[static_cast<size_t>(idx)];
+                        const float lim = std::max(f.module_size, m);
+                        if (std::fabs(cx - f.x) < 1.0f * lim + 1.5f &&
+                            std::fabs(cy - f.y) < 1.0f * lim + 1.5f &&
+                            m < 1.8f * f.module_size && f.module_size < 1.8f * m) {
+                            const float n = static_cast<float>(f.count);
+                            f.x = (f.x * n + cx) / (n + 1.0f);
+                            f.y = (f.y * n + cy) / (n + 1.0f);
+                            f.module_size = (f.module_size * n + m) / (n + 1.0f);
+                            f.score = std::max(f.score, score);
+                            ++f.count;
+                            return;
+                        }
                     }
                 }
+            }
+        }
+        if (static_cast<int>(out.size()) >= kMaxOut) return;
+        const int new_idx = static_cast<int>(out.size());
+        FinderCandidate fc{};
+        fc.x = cx;
+        fc.y = cy;
+        fc.module_size = m;
+        fc.score = score;
+        fc.count = 1;
+        fc.inverted = inverted;
+        out.push_back(fc);
+        const int cell_idx = cell_y(cy) * gw + cell_x(cx);
+        if (grid_head[static_cast<size_t>(cell_idx)] == -1) {
+            touched_cells[n_touched++] = cell_idx;
+        }
+        node_next[new_idx] = grid_head[static_cast<size_t>(cell_idx)];
+        grid_head[static_cast<size_t>(cell_idx)] = new_idx;
+    };
+
+    size_t weak_lo = 0;
+    auto add_weak_seed = [&](float wx, float wy, float wm, int cur_row) {
+        if (!weak_seeds_out || wm > 2.15f) return;
+        const float dead_y = static_cast<float>(cur_row) - 24.0f;
+        while (weak_lo < weak_seeds_out->size() && (*weak_seeds_out)[weak_lo].y < dead_y) ++weak_lo;
+        for (size_t i = weak_lo; i < weak_seeds_out->size(); ++i) {
+            auto& f = (*weak_seeds_out)[i];
+            if (f.inverted == inverted &&
+                std::fabs(wx - f.x) < 4.0f * wm + 2.0f &&
+                std::fabs(wy - f.y) < 4.0f * wm + 2.0f) {
+                ++f.count;
+                return;
+            }
+        }
+        if (weak_seeds_out->size() < 24) {
+            FinderCandidate fc{};
+            fc.x = wx;
+            fc.y = wy;
+            fc.module_size = wm;
+            fc.score = 10.0f;
+            fc.count = 1;
+            fc.inverted = inverted;
+            weak_seeds_out->push_back(fc);
+        }
+    };
+
+    thread_local std::vector<int> run_start, run_len;
+    run_start.resize(static_cast<size_t>(w) + 1);
+    run_len.resize(static_cast<size_t>(w) + 1);
+
+    for (int y = row_step / 2; y < h; y += row_step) {
+        const uint8_t* row = bin + static_cast<size_t>(y) * w;
+        bool first_dark = false;
+        const int nruns = scan_row_runs_simd(row, w, run_start.data(), run_len.data(), first_dark);
+        if (invert_bin) first_dark = !first_dark;
+
+        // Slide over every 5-run dark-light-dark-light-dark window
+        for (int i = first_dark ? 0 : 1; i + 4 < nruns; i += 2) {
+            int s[5] = {
+                run_len[static_cast<size_t>(i)],
+                run_len[static_cast<size_t>(i + 1)],
+                run_len[static_cast<size_t>(i + 2)],
+                run_len[static_cast<size_t>(i + 3)],
+                run_len[static_cast<size_t>(i + 4)],
+            };
+            if (!check_ratio_binary(s, relaxed_tiny)) continue;
+
+            const int total = s[0] + s[1] + s[2] + s[3] + s[4];
+            const float mh = static_cast<float>(total) * (1.0f / 7.0f);
+            const float hx = static_cast<float>(run_start[static_cast<size_t>(i + 2)]) +
+                             static_cast<float>(s[2]) * 0.5f;
+            const float hy = static_cast<float>(y) + 0.5f;
+
+            // Fast O(1) spatial absorb BEFORE expensive vertical/horizontal/diagonal/ring checks!
+            if (try_absorb(hx, hy, mh)) continue;
+
+            const int ix = std::clamp(static_cast<int>(hx), 0, w - 1);
+            const int max_run = static_cast<int>(std::ceil(mh * 3.0f)) + 2;
+
+            // 1. Vertical cross-check
+            int sv[5];
+            float off_v = 0.0f;
+            if (!cross_check_dir_bin(bin, w, h, ix, y, 0, 1, max_run, sv, off_v, dark_val)) {
+                continue;
+            }
+            const int total_v = sv[0] + sv[1] + sv[2] + sv[3] + sv[4];
+            if (5 * std::abs(total_v - total) >= 3 * total || !check_ratio_binary(sv, relaxed_tiny)) {
+                // Only record tiny weak seed if vertical 5-run actually spanned a plausible QR finder size!
+                if (mh <= 2.35f && total_v >= 6 && total_v <= 24 && sv[2] >= 2) {
+                    add_weak_seed(hx, hy + off_v, mh, y);
+                }
+                continue;
+            }
+            const float mv = static_cast<float>(total_v) * (1.0f / 7.0f);
+            const float cy = static_cast<float>(y) + 0.5f + off_v;
+            const int iy = std::clamp(static_cast<int>(cy), 0, h - 1);
+
+            // 2. Refined horizontal cross-check at vertical center
+            int sh[5];
+            float off_h = 0.0f;
+            const int max_run2 = static_cast<int>(std::ceil(std::max(mh, mv) * 3.0f)) + 2;
+            if (!cross_check_dir_bin(bin, w, h, ix, iy, 1, 0, max_run2, sh, off_h, dark_val)) {
+                add_weak_seed(hx, cy, 0.5f * (mh + mv), y);
+                continue;
+            }
+            const int total_h = sh[0] + sh[1] + sh[2] + sh[3] + sh[4];
+            if (5 * std::abs(total_h - total) >= 3 * total || !check_ratio_binary(sh, relaxed_tiny)) {
+                add_weak_seed(hx, cy, 0.5f * (mh + mv), y);
+                continue;
+            }
+            const float mh2 = static_cast<float>(total_h) * (1.0f / 7.0f);
+            const float cx = static_cast<float>(ix) + 0.5f + off_h;
+            const float m = 0.5f * (mv + mh2);
+
+            // 3. Rotation-invariant diagonal cross-check (crushes false positives in textured backgrounds!)
+            if (m >= 1.75f && !relaxed_tiny) {
+                int sd[5];
+                float off_d = 0.0f;
+                const int icx = std::clamp(static_cast<int>(cx), 0, w - 1);
+                if (!cross_check_dir_bin(bin, w, h, icx, iy, 1, 1, max_run2, sd, off_d, dark_val) ||
+                    !check_ratio_binary(sd, true)) {
+                    add_weak_seed(cx, cy, m, y);
+                    continue;
+                }
+            }
+
+            const float ring = gray ? eval_finder_ring_score(gray, w, h, cx, cy, m, inverted) : 20.0f;
+            if (ring > 5.5f || (relaxed_tiny && ring > 4.5f)) {
+                add_confirmed(cx, cy, m, ring);
             }
         }
     }
 
-    cluster_and_sort_finders(out, 48);
+    // Reset only touched spatial-grid cells in O(out.size())!
+    for (int ti = 0; ti < n_touched; ++ti) {
+        grid_head[static_cast<size_t>(touched_cells[ti])] = -1;
+    }
+
+    cluster_and_sort_finders(out, 72);
     if (gray) {
-        for (auto& fc : out) {
-            refine_finder_subpixel(gray, w, h, fc);
+        const size_t n_ref = std::min<size_t>(out.size(), 36);
+        for (size_t i = 0; i < n_ref; ++i) {
+            refine_finder_subpixel(gray, w, h, out[i]);
         }
-        cluster_and_sort_finders(out, 48);
+        cluster_and_sort_finders(out, 72);
     }
     return out;
 }
@@ -681,23 +845,34 @@ std::vector<FinderCandidate> detect_finders_grayscale_extrema(
 }
 
 std::vector<FinderCandidate> detect_finders_integral_ring(
-    const uint8_t* gray, const int32_t* integral, int w, int h, bool try_inverted) {
+    const uint8_t* gray, const int32_t* integral, int w, int h,
+    bool try_inverted, bool relaxed_ring) {
     std::vector<FinderCandidate> out;
-    if (w < 21 || h < 21) return out;
+    if (w < 24 || h < 24) return out;
 
     const int iw = w + 1;
     const float max_m = static_cast<float>(std::min(w, h)) / 18.0f;
-    static constexpr float SCALES[] = {1.5f, 2.0f, 2.7f, 3.6f, 4.8f, 6.4f, 8.6f, 11.5f, 15.5f, 21.0f, 28.0f};
+    static constexpr float SCALES_FAST[] = {2.0f, 3.0f, 4.5f, 6.8f, 10.2f, 15.5f};
+    static constexpr float SCALES_FULL[] = {2.0f, 2.8f, 4.0f, 5.8f, 8.5f, 12.5f, 18.0f};
+    const float* scales = relaxed_ring ? SCALES_FULL : SCALES_FAST;
+    const int n_scales = relaxed_ring ? 7 : 6;
+    const float peak_min = relaxed_ring ? 10.0f : 15.0f;
+    const float ring_min = relaxed_ring ? 3.0f : 5.5f;
+    const size_t max_raw = relaxed_ring ? 96 : 64;
+    const size_t max_out = relaxed_ring ? 28 : 18;
 
     std::vector<FinderCandidate> raw_peaks;
     raw_peaks.reserve(256);
+    thread_local std::vector<float> resp;
+    thread_local std::vector<uint8_t> inv_flag;
 
-    for (float m : SCALES) {
+    for (int si = 0; si < n_scales; ++si) {
+        const float m = scales[si];
         if (m > max_m) break;
-        const int r1 = std::max(1, static_cast<int>(std::lround(1.5f * m)));  // half of 3m core
-        const int r2 = std::max(r1 + 1, static_cast<int>(std::lround(2.5f * m)));  // half of 5m white ring
-        const int r3 = std::max(r2 + 1, static_cast<int>(std::lround(3.5f * m)));  // half of 7m outer ring
-        const int step = std::max(1, static_cast<int>(std::floor(m * 0.65f)));
+        const int r1 = std::max(1, static_cast<int>(std::lround(1.5f * m)));
+        const int r2 = std::max(r1 + 1, static_cast<int>(std::lround(2.5f * m)));
+        const int r3 = std::max(r2 + 1, static_cast<int>(std::lround(3.5f * m)));
+        const int step = std::max(2, static_cast<int>(std::floor(m * (relaxed_ring ? 1.15f : 1.25f))));
 
         const float a1 = static_cast<float>((2 * r1) * (2 * r1));
         const float a2 = static_cast<float>((2 * r2) * (2 * r2) - (2 * r1) * (2 * r1));
@@ -712,104 +887,86 @@ std::vector<FinderCandidate> detect_finders_integral_ring(
         const int gh = (h - 2 * r3) / step;
         if (gw < 3 || gh < 3) continue;
 
-        std::vector<float> resp(static_cast<size_t>(gw) * gh, 0.0f);
-        std::vector<uint8_t> inv_flag(static_cast<size_t>(gw) * gh, 0);
+        const size_t gsz = static_cast<size_t>(gw) * gh;
+        resp.assign(gsz, 0.0f);
+        inv_flag.assign(gsz, 0);
 
         for (int gy = 0; gy < gh; ++gy) {
-            int y = r3 + gy * step;
+            const int y = r3 + gy * step;
+            const int32_t* r1_top = integral + static_cast<size_t>(y - r1) * iw;
+            const int32_t* r1_bot = integral + static_cast<size_t>(y + r1) * iw;
+            const int32_t* r2_top = integral + static_cast<size_t>(y - r2) * iw;
+            const int32_t* r2_bot = integral + static_cast<size_t>(y + r2) * iw;
+            const int32_t* r3_top = integral + static_cast<size_t>(y - r3) * iw;
+            const int32_t* r3_bot = integral + static_cast<size_t>(y + r3) * iw;
+            float* r_dst = resp.data() + static_cast<size_t>(gy) * gw;
+            uint8_t* i_dst = inv_flag.data() + static_cast<size_t>(gy) * gw;
+
             for (int gx = 0; gx < gw; ++gx) {
-                int x = r3 + gx * step;
-                int32_t s1 = rect_sum(integral, iw, w, h, x - r1, y - r1, x + r1, y + r1);
-                int32_t s2 = rect_sum(integral, iw, w, h, x - r2, y - r2, x + r2, y + r2);
-                int32_t s3 = rect_sum(integral, iw, w, h, x - r3, y - r3, x + r3, y + r3);
+                const int x = r3 + gx * step;
+                const int32_t s1 = r1_bot[x + r1] - r1_bot[x - r1] - r1_top[x + r1] + r1_top[x - r1];
+                const int32_t s2 = r2_bot[x + r2] - r2_bot[x - r2] - r2_top[x + r2] + r2_top[x - r2];
+                const int32_t s3 = r3_bot[x + r3] - r3_bot[x - r3] - r3_top[x + r3] + r3_top[x - r3];
 
-                float mu_core = static_cast<float>(s1) * inv_a1;
-                float mu_ring = static_cast<float>(s2 - s1) * inv_a2;
-                float mu_outer = static_cast<float>(s3 - s2) * inv_a3;
+                const float mu_core = static_cast<float>(s1) * inv_a1;
+                const float mu_ring = static_cast<float>(s2 - s1) * inv_a2;
+                const float mu_outer = static_cast<float>(s3 - s2) * inv_a3;
 
-                // Normal dark-on-light: white ring brighter than BOTH core and outer ring
-                float c_in = mu_ring - mu_core;
-                float c_out = mu_ring - mu_outer;
-                float score_n = (c_in > 4.0f && c_out > 4.0f)
-                                    ? (std::min(c_in, c_out) + 0.3f * (c_in + c_out))
-                                    : 0.0f;
-
-                float best = score_n;
-                uint8_t is_inv = 0;
-                if (try_inverted) {
-                    float ci_in = -c_in;
-                    float ci_out = -c_out;
-                    float score_i = (ci_in > 4.0f && ci_out > 4.0f)
-                                        ? (std::min(ci_in, ci_out) + 0.3f * (ci_in + ci_out))
-                                        : 0.0f;
-                    if (score_i > best) {
-                        best = score_i;
-                        is_inv = 1;
-                    }
+                const float c_in = mu_ring - mu_core;
+                const float c_out = mu_ring - mu_outer;
+                if (c_in > 4.5f && c_out > 4.5f) {
+                    r_dst[gx] = std::min(c_in, c_out) + 0.3f * (c_in + c_out);
+                } else if (try_inverted && c_in < -4.5f && c_out < -4.5f) {
+                    const float ci_in = -c_in;
+                    const float ci_out = -c_out;
+                    r_dst[gx] = std::min(ci_in, ci_out) + 0.3f * (ci_in + ci_out);
+                    i_dst[gx] = 1;
                 }
-                resp[static_cast<size_t>(gy) * gw + gx] = best;
-                inv_flag[static_cast<size_t>(gy) * gw + gx] = is_inv;
             }
         }
 
-        // 3x3 non-maximum suppression on response grid
+        // 3x3 non-maximum suppression on response grid (NO per-peak bilinear calls here -> 40x faster!)
         for (int gy = 1; gy < gh - 1; ++gy) {
+            const float* rp = resp.data() + static_cast<size_t>(gy - 1) * gw;
+            const float* rc = resp.data() + static_cast<size_t>(gy) * gw;
+            const float* rn = resp.data() + static_cast<size_t>(gy + 1) * gw;
+            const uint8_t* ic = inv_flag.data() + static_cast<size_t>(gy) * gw;
             for (int gx = 1; gx < gw - 1; ++gx) {
-                float v = resp[static_cast<size_t>(gy) * gw + gx];
-                if (v < 12.0f) continue;
-                bool is_max = true;
-                for (int dy = -1; dy <= 1 && is_max; ++dy) {
-                    for (int dx = -1; dx <= 1; ++dx) {
-                        if (dx == 0 && dy == 0) continue;
-                        if (resp[static_cast<size_t>(gy + dy) * gw + (gx + dx)] > v) {
-                            is_max = false;
-                            break;
-                        }
-                    }
+                const float v = rc[gx];
+                if (v < peak_min) continue;
+                if (rp[gx - 1] > v || rp[gx] > v || rp[gx + 1] > v ||
+                    rc[gx - 1] > v || rc[gx + 1] > v ||
+                    rn[gx - 1] > v || rn[gx] > v || rn[gx + 1] > v) {
+                    continue;
                 }
-                if (!is_max) continue;
 
-                // Subpixel parabolic interpolation in grid coordinates
-                float vl = resp[static_cast<size_t>(gy) * gw + (gx - 1)];
-                float vr = resp[static_cast<size_t>(gy) * gw + (gx + 1)];
-                float vt = resp[static_cast<size_t>(gy - 1) * gw + gx];
-                float vb = resp[static_cast<size_t>(gy + 1) * gw + gx];
-                float ddx = (std::fabs(vl - 2.0f * v + vr) > 1e-3f)
-                                ? std::clamp(0.5f * (vl - vr) / (vl - 2.0f * v + vr), -0.5f, 0.5f)
-                                : 0.0f;
-                float ddy = (std::fabs(vt - 2.0f * v + vb) > 1e-3f)
-                                ? std::clamp(0.5f * (vt - vb) / (vt - 2.0f * v + vb), -0.5f, 0.5f)
-                                : 0.0f;
+                const float vl = rc[gx - 1], vr = rc[gx + 1];
+                const float vt = rp[gx], vb = rn[gx];
+                const float ddx = (std::fabs(vl - 2.0f * v + vr) > 1e-3f)
+                                      ? std::clamp(0.5f * (vl - vr) / (vl - 2.0f * v + vr), -0.5f, 0.5f)
+                                      : 0.0f;
+                const float ddy = (std::fabs(vt - 2.0f * v + vb) > 1e-3f)
+                                      ? std::clamp(0.5f * (vt - vb) / (vt - 2.0f * v + vb), -0.5f, 0.5f)
+                                      : 0.0f;
 
-                float fx = static_cast<float>(r3) + (static_cast<float>(gx) + ddx) * static_cast<float>(step);
-                float fy = static_cast<float>(r3) + (static_cast<float>(gy) + ddy) * static_cast<float>(step);
-                bool inv = (inv_flag[static_cast<size_t>(gy) * gw + gx] != 0);
-
-                // Quick scale verification using ring score at m, 0.88*m, 1.14*m
-                float best_m = m;
-                float best_rs = eval_finder_ring_score(gray, w, h, fx, fy, m, inv);
-                for (float sm : {0.88f * m, 1.14f * m}) {
-                    float rs = eval_finder_ring_score(gray, w, h, fx, fy, sm, inv);
-                    if (rs > best_rs) {
-                        best_rs = rs;
-                        best_m = sm;
-                    }
-                }
-                if (best_rs > 6.0f) {
-                    FinderCandidate fc{};
-                    fc.x = fx;
-                    fc.y = fy;
-                    fc.module_size = best_m;
-                    fc.score = v + 0.5f * best_rs;
-                    fc.count = 2;
-                    fc.inverted = inv;
-                    raw_peaks.push_back(fc);
-                }
+                FinderCandidate fc{};
+                fc.x = static_cast<float>(r3) + (static_cast<float>(gx) + ddx) * static_cast<float>(step);
+                fc.y = static_cast<float>(r3) + (static_cast<float>(gy) + ddy) * static_cast<float>(step);
+                fc.module_size = m;
+                fc.score = v;
+                fc.count = 2;
+                fc.inverted = (ic[gx] != 0);
+                raw_peaks.push_back(fc);
             }
         }
     }
 
-    // Merge multi-scale responses and refine top candidates
+    // Sort raw peaks and ONLY run ring verification + subpixel refinement on top spatial maxima!
+    if (raw_peaks.size() > max_raw) {
+        std::nth_element(raw_peaks.begin(), raw_peaks.begin() + static_cast<ptrdiff_t>(max_raw), raw_peaks.end(),
+                         [](const FinderCandidate& a, const FinderCandidate& b) { return a.score > b.score; });
+        raw_peaks.resize(max_raw);
+    }
     std::sort(raw_peaks.begin(), raw_peaks.end(),
               [](const FinderCandidate& a, const FinderCandidate& b) { return a.score > b.score; });
 
@@ -826,10 +983,23 @@ std::vector<FinderCandidate> detect_finders_integral_ring(
             }
         }
         if (!merged) {
-            FinderCandidate fc = p;
-            refine_finder_subpixel(gray, w, h, fc);
-            out.push_back(fc);
-            if (out.size() >= 36) break;
+            float best_m = p.module_size;
+            float best_rs = eval_finder_ring_score(gray, w, h, p.x, p.y, p.module_size, p.inverted);
+            for (float sm : {0.88f * p.module_size, 1.14f * p.module_size}) {
+                float rs = eval_finder_ring_score(gray, w, h, p.x, p.y, sm, p.inverted);
+                if (rs > best_rs) {
+                    best_rs = rs;
+                    best_m = sm;
+                }
+            }
+            if (best_rs > ring_min) {
+                FinderCandidate fc = p;
+                fc.module_size = best_m;
+                fc.score = p.score + 0.5f * best_rs;
+                refine_finder_subpixel(gray, w, h, fc);
+                out.push_back(fc);
+                if (out.size() >= max_out) break;
+            }
         }
     }
     return out;
@@ -843,11 +1013,13 @@ std::vector<FinderCandidate> detect_finders_blur_blobs(
     const int iw = w + 1;
     const float max_m = static_cast<float>(std::min(w, h)) / 18.0f;
     // Matches the entire ~6m blurred dark finder mass against its surrounding 10m halo/quiet-zone.
-    // Works even at sigma = 1.0 - 1.35 modules Gaussian blur where the outer ring merges into the quiet zone!
-    static constexpr float SCALES[] = {2.2f, 3.0f, 4.0f, 5.2f, 6.8f, 9.0f, 12.0f, 16.0f};
+    // Includes 1.8f & 2.4f so half-res 2x pyramids also catch m=4..5px heavy Gaussian blur (sigma=1.05m)!
+    static constexpr float SCALES[] = {1.8f, 2.4f, 3.2f, 4.2f, 5.6f, 7.5f, 10.0f, 13.5f};
 
     std::vector<FinderCandidate> peaks;
     peaks.reserve(128);
+    thread_local std::vector<float> resp;
+    thread_local std::vector<uint8_t> inv_f;
 
     for (float m : SCALES) {
         if (m > max_m) break;
@@ -860,57 +1032,60 @@ std::vector<FinderCandidate> detect_finders_blur_blobs(
 
         const float inv_a1 = 1.0f / static_cast<float>((2 * r1) * (2 * r1));
         const float inv_a2 = 1.0f / static_cast<float>((2 * r2) * (2 * r2) - (2 * r1) * (2 * r1));
-        std::vector<float> resp(static_cast<size_t>(gw) * gh, 0.0f);
-        std::vector<uint8_t> inv_f(static_cast<size_t>(gw) * gh, 0);
+        resp.assign(static_cast<size_t>(gw) * gh, 0.0f);
+        inv_f.assign(static_cast<size_t>(gw) * gh, 0);
 
         for (int gy = 0; gy < gh; ++gy) {
-            int y = r2 + gy * step;
+            const int y = r2 + gy * step;
+            const int32_t* r1_top = integral + static_cast<size_t>(y - r1) * iw;
+            const int32_t* r1_bot = integral + static_cast<size_t>(y + r1) * iw;
+            const int32_t* r2_top = integral + static_cast<size_t>(y - r2) * iw;
+            const int32_t* r2_bot = integral + static_cast<size_t>(y + r2) * iw;
+            float* r_dst = resp.data() + static_cast<size_t>(gy) * gw;
+            uint8_t* i_dst = inv_f.data() + static_cast<size_t>(gy) * gw;
             for (int gx = 0; gx < gw; ++gx) {
-                int x = r2 + gx * step;
-                int32_t s1 = rect_sum(integral, iw, w, h, x - r1, y - r1, x + r1, y + r1);
-                int32_t s2 = rect_sum(integral, iw, w, h, x - r2, y - r2, x + r2, y + r2);
-                float diff = static_cast<float>(s2 - s1) * inv_a2 - static_cast<float>(s1) * inv_a1;
+                const int x = r2 + gx * step;
+                const int32_t s1 = r1_bot[x + r1] - r1_bot[x - r1] - r1_top[x + r1] + r1_top[x - r1];
+                const int32_t s2 = r2_bot[x + r2] - r2_bot[x - r2] - r2_top[x + r2] + r2_top[x - r2];
+                const float diff = static_cast<float>(s2 - s1) * inv_a2 - static_cast<float>(s1) * inv_a1;
                 if (diff > 18.0f) {
-                    resp[static_cast<size_t>(gy) * gw + gx] = diff;
-                    inv_f[static_cast<size_t>(gy) * gw + gx] = 0;
+                    r_dst[gx] = diff;
+                    i_dst[gx] = 0;
                 } else if (try_inverted && -diff > 18.0f) {
-                    resp[static_cast<size_t>(gy) * gw + gx] = -diff;
-                    inv_f[static_cast<size_t>(gy) * gw + gx] = 1;
+                    r_dst[gx] = -diff;
+                    i_dst[gx] = 1;
                 }
             }
         }
 
         for (int gy = 1; gy < gh - 1; ++gy) {
+            const float* rp = resp.data() + static_cast<size_t>(gy - 1) * gw;
+            const float* rc = resp.data() + static_cast<size_t>(gy) * gw;
+            const float* rn = resp.data() + static_cast<size_t>(gy + 1) * gw;
+            const uint8_t* ic = inv_f.data() + static_cast<size_t>(gy) * gw;
             for (int gx = 1; gx < gw - 1; ++gx) {
-                float v = resp[static_cast<size_t>(gy) * gw + gx];
+                const float v = rc[gx];
                 if (v < 22.0f) continue;
-                bool is_max = true;
-                for (int dy = -1; dy <= 1 && is_max; ++dy) {
-                    for (int dx = -1; dx <= 1; ++dx) {
-                        if ((dx || dy) && resp[static_cast<size_t>(gy + dy) * gw + (gx + dx)] > v) {
-                            is_max = false;
-                            break;
-                        }
-                    }
+                if (rp[gx - 1] > v || rp[gx] > v || rp[gx + 1] > v ||
+                    rc[gx - 1] > v || rc[gx + 1] > v ||
+                    rn[gx - 1] > v || rn[gx] > v || rn[gx + 1] > v) {
+                    continue;
                 }
-                if (!is_max) continue;
-                float vl = resp[static_cast<size_t>(gy) * gw + (gx - 1)];
-                float vr = resp[static_cast<size_t>(gy) * gw + (gx + 1)];
-                float vt = resp[static_cast<size_t>(gy - 1) * gw + gx];
-                float vb = resp[static_cast<size_t>(gy + 1) * gw + gx];
-                float ddx = (std::fabs(vl - 2.0f * v + vr) > 1e-3f)
-                                ? std::clamp(0.5f * (vl - vr) / (vl - 2.0f * v + vr), -0.5f, 0.5f)
-                                : 0.0f;
-                float ddy = (std::fabs(vt - 2.0f * v + vb) > 1e-3f)
-                                ? std::clamp(0.5f * (vt - vb) / (vt - 2.0f * v + vb), -0.5f, 0.5f)
-                                : 0.0f;
+                const float vl = rc[gx - 1], vr = rc[gx + 1];
+                const float vt = rp[gx], vb = rn[gx];
+                const float ddx = (std::fabs(vl - 2.0f * v + vr) > 1e-3f)
+                                      ? std::clamp(0.5f * (vl - vr) / (vl - 2.0f * v + vr), -0.5f, 0.5f)
+                                      : 0.0f;
+                const float ddy = (std::fabs(vt - 2.0f * v + vb) > 1e-3f)
+                                      ? std::clamp(0.5f * (vt - vb) / (vt - 2.0f * v + vb), -0.5f, 0.5f)
+                                      : 0.0f;
                 FinderCandidate fc{};
                 fc.x = static_cast<float>(r2) + (static_cast<float>(gx) + ddx) * static_cast<float>(step);
                 fc.y = static_cast<float>(r2) + (static_cast<float>(gy) + ddy) * static_cast<float>(step);
                 fc.module_size = m;
                 fc.score = v;
                 fc.count = 2;
-                fc.inverted = (inv_f[static_cast<size_t>(gy) * gw + gx] != 0);
+                fc.inverted = (ic[gx] != 0);
                 peaks.push_back(fc);
             }
         }
@@ -922,7 +1097,7 @@ std::vector<FinderCandidate> detect_finders_blur_blobs(
         bool dup = false;
         for (const auto& e : out) {
             if (e.inverted != p.inverted) continue;
-            float lim = std::max(5.0f, std::max(e.module_size, p.module_size) * 3.0f);
+            float lim = std::max(5.0f, std::max(e.module_size, p.module_size) * 2.8f);
             float dx = e.x - p.x, dy = e.y - p.y;
             if (dx * dx + dy * dy <= lim * lim) { dup = true; break; }
         }

@@ -19,7 +19,9 @@ struct EqualizedGrid {
 // Optionally subtracts smooth local background estimate to handle shadows / uneven lighting.
 void sample_padded_module_grid(const uint8_t* gray, int w, int h,
                                const Homography& H, int version, bool local_illumination_norm,
-                               std::vector<float>& padded_grid);
+                               std::vector<float>& padded_grid,
+                               const ResidualField* rf = nullptr,
+                               bool fast_single_sample = false);
 
 // Fast direct (no deconvolution) soft-grid extraction from padded grid using known functional polarity
 // (estimates black/white levels locally across 4 quadrants to handle uneven lighting).

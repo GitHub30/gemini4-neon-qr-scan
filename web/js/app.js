@@ -1711,9 +1711,16 @@ function initPwa() {
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register(`${ROOT_PREFIX}sw.js`, { scope: ROOT_PREFIX }).catch(() => {
-        // Ignore SW errors in unsupported contexts
-      });
+      const registerSw = () => {
+        navigator.serviceWorker.register(`${ROOT_PREFIX}sw.js`, { scope: ROOT_PREFIX }).catch(() => {
+          // Ignore SW errors in unsupported contexts
+        });
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(registerSw, { timeout: 2500 });
+      } else {
+        setTimeout(registerSw, 1200);
+      }
     });
   }
 }

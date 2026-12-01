@@ -68,10 +68,17 @@ struct TripletDecodeTrace {
     float best_quality = 0.0f;
 };
 
+enum class TripletStageMode {
+    All = 0,
+    FastOnly = 1,
+    HeavyOnly = 2,
+};
+
 bool decode_triplet(const uint8_t* gray, int w, int h,
                     const FinderTriplet& triplet, const ScanOptions& options,
                     QrResult& out_result,
                     TripletDecodeTrace* trace_out = nullptr,
-                    PartialRsBlockCache* block_cache = nullptr);
+                    PartialRsBlockCache* block_cache = nullptr,
+                    TripletStageMode stage_mode = TripletStageMode::All);
 
 }  // namespace neonqr::detail

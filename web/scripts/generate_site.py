@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 import json
+import re
 from pathlib import Path
 
 BASE_URL = "https://github30.github.io/gemini4-neon-qr-scan"
@@ -59,15 +62,15 @@ LOCALES = {
         "modal_title": "スキャン結果の詳細",
         "btn_close": "閉じる",
         "spec_heading": "技術仕様と検証済みパフォーマンス",
-        "spec_intro": "NeonQR は C++20 でゼロから開発された libneonqr を WebAssembly SIMD128（241 KB）にコンパイルし、専用 Web Worker 上で実行します。すべての画像処理はブラウザ内で完結します。",
+        "spec_intro": "NeonQR は C++20 でゼロから開発された libneonqr v2 を WebAssembly SIMD128（332 KB）にコンパイルし、専用 Web Worker 上で実行します。すべての画像処理はブラウザ内で完結します。",
         "spec_th_item": "項目",
-        "spec_th_value": "NeonQR (libneonqr)",
+        "spec_th_value": "NeonQR (libneonqr v2)",
         "spec_th_note": "詳細・技術的根拠",
         "spec_rows": [
-            ("標準 VGA 読取速度", "0.97–1.00 ms (1,000+ FPS)", "C++20 AVX2/NEON 実測。ブラウザ版は WASM SIMD128 + Web Worker で非同期実行。"),
-            ("極小 QR 分解能", "単一 1.00–1.25 px/mod / 複数 1.05 px", "4階層サブピクセル検出 + 2倍超解像 + 複数フレーム Drizzle 融合。"),
-            ("光学ボケ・手ブレ耐性", "ガウス σ≤1.05m / 手ブレ 2.7m (90%)", "2D Ridge-MMSE 逆畳み込み + 2倍オーバーサンプル Binary MAP (FISTA+ICM)。"),
-            ("強ノイズ・低コントラスト", "AWGN σ=65・ごま塩 16% 100%", "19命令ソーティングネットワーク 3×3 メディアン + Forney GMD/Chase-II 軟判定 RS。"),
+            ("標準 VGA 読取速度", "0.32–0.34 ms (2,976–3,096 FPS)", "C++20 AVX2/NEON 実測。14カテゴリ総合 97.4% / 1.66 ms（誤読 0 件）。ブラウザは WASM SIMD128 + Web Worker。"),
+            ("極小 QR 分解能", "1.00 px 93.3% / 1.25 px 100%", "4階層サブピクセル検出 + ROI 2×/3× 超解像 + 複数フレーム Drizzle（1.05 px 100%）。"),
+            ("光学ボケ・手ブレ耐性", "ガウス σ≤1.05m (80%) / 手ブレ 2.7m (80%)", "2D Ridge-MMSE 逆畳み込み + 分離型 2倍オーバーサンプル Binary MAP (FISTA+ICM)。"),
+            ("強ノイズ・低コントラスト", "AWGN σ=65 (0.57 ms)・ごま塩 16% 100%", "19命令ソーティングネットワーク 3×3 メディアン + Forney GMD/Chase-II 軟判定 RS。"),
             ("セキュリティ・プライバシー", "100% 端末内処理・厳格 CSP", "画像送信ゼロ。javascript:/USSD/Bidi 制御文字偽装を遮断、秘密情報はメモリ限定。"),
         ],
         "howto_heading": "使い方（3 ステップ）",
@@ -189,15 +192,15 @@ LOCALES = {
         "modal_title": "Scan Result Details",
         "btn_close": "Close",
         "spec_heading": "Technical Specifications & Verified Performance",
-        "spec_intro": "NeonQR compiles the zero-dependency C++20 libneonqr engine into a 241 KB WebAssembly SIMD128 module running in a dedicated Web Worker with optional WebGPU preprocessing.",
+        "spec_intro": "NeonQR compiles the zero-dependency C++20 libneonqr v2 engine into a 332 KB WebAssembly SIMD128 module running in a dedicated Web Worker with optional WebGPU preprocessing.",
         "spec_th_item": "Capability",
-        "spec_th_value": "NeonQR (libneonqr)",
+        "spec_th_value": "NeonQR (libneonqr v2)",
         "spec_th_note": "Engineering Details",
         "spec_rows": [
-            ("Clean VGA Throughput", "0.97–1.00 ms (1,000+ FPS)", "Measured on C++20 AVX2/NEON; browser runs WASM SIMD128 inside a dedicated Web Worker."),
-            ("Microscopic Resolution", "1.00–1.25 px/mod single / 1.05 px MF", "4-tier subpixel finder + 2x upsampling + Multi-Frame Drizzle temporal super-resolution."),
-            ("Optical & Motion Blur", "Gaussian σ≤1.05m / Motion 2.7m (90%)", "2D Ridge-MMSE equalizer + 2x-oversampled Binary MAP (FISTA + 2-bit swap ICM)."),
-            ("Extreme Noise & Low Contrast", "AWGN σ=65 & 16% Salt-Pepper 100%", "19-op SIMD sorting-network 3x3 median + Forney GMD & Chase-II soft Reed-Solomon."),
+            ("Clean VGA Throughput", "0.32–0.34 ms (2,976–3,096 FPS)", "Measured on C++20 AVX2/NEON; 97.4% @ 1.66 ms across 14 QR categories (0 FP); browser uses WASM SIMD128 + Web Worker."),
+            ("Microscopic Resolution", "1.00 px 93.3% / 1.25 px 100%", "4-tier subpixel finder + ROI 2x/3x upsampling + Multi-Frame Drizzle (1.05 px 100%)."),
+            ("Optical & Motion Blur", "Gaussian σ≤1.05m (80%) / Motion 2.7m (80%)", "2D Ridge-MMSE equalizer + separable 2x-oversampled Binary MAP (FISTA + 2-bit swap ICM)."),
+            ("Extreme Noise & Low Contrast", "AWGN σ=65 (0.57 ms) & 16% Salt-Pepper 100%", "19-op SIMD sorting-network 3x3 median + Forney GMD & Chase-II soft Reed-Solomon."),
             ("Security & Privacy", "100% On-Device · Strict CSP", "Zero network uploads; blocks javascript:/data:/USSD/Bidi spoofing; RAM-only secrets."),
         ],
         "howto_heading": "How to Scan a QR Code",
@@ -319,15 +322,15 @@ LOCALES = {
         "modal_title": "扫描结果详情",
         "btn_close": "关闭",
         "spec_heading": "技术规格与实测性能",
-        "spec_intro": "NeonQR 将零外部依赖的 C++20 引擎 libneonqr 编译为 241 KB WebAssembly SIMD128 模块，在独立 Web Worker 中离线运行。",
+        "spec_intro": "NeonQR 将零外部依赖的 C++20 引擎 libneonqr v2 编译为 332 KB WebAssembly SIMD128 模块，在独立 Web Worker 中离线运行。",
         "spec_th_item": "性能指标",
-        "spec_th_value": "NeonQR (libneonqr)",
+        "spec_th_value": "NeonQR (libneonqr v2)",
         "spec_th_note": "核心技术说明",
         "spec_rows": [
-            ("标准 VGA 解码速度", "0.97–1.00 ms (1,000+ FPS)", "C++20 AVX2/NEON 实测；浏览器端使用 WASM SIMD128 + Web Worker。"),
-            ("极小二维码分辨率", "单帧 1.00–1.25 px / 多帧 1.05 px", "4层亚像素定位 + 2倍超分 + 多帧 Drizzle 时空超分辨率。"),
-            ("失焦与运动模糊", "高斯 σ≤1.05m / 拖影 2.7m (90%)", "2D Ridge-MMSE 均衡 + 2倍过采样 Binary MAP (FISTA+ICM) 反卷积。"),
-            ("强噪点与低对比度", "AWGN σ=65 与 16% 椒盐噪点 100%", "19指令 SIMD 排序网络 3×3 中值滤波 + Forney GMD/Chase-II 软判决 RS。"),
+            ("标准 VGA 解码速度", "0.32–0.34 ms (2,976–3,096 FPS)", "C++20 AVX2/NEON 实测；14 类测试集综合 97.4% / 1.66 ms（零误读）；浏览器端使用 WASM SIMD128 + Web Worker。"),
+            ("极小二维码分辨率", "1.00 px 93.3% / 1.25 px 100%", "4层亚像素定位 + ROI 2×/3× 超分 + 多帧 Drizzle（1.05 px 100%）。"),
+            ("失焦与运动模糊", "高斯 σ≤1.05m (80%) / 拖影 2.7m (80%)", "2D Ridge-MMSE 均衡 + 可分离 2倍过采样 Binary MAP (FISTA+ICM) 反卷积。"),
+            ("强噪点与低对比度", "AWGN σ=65 (0.57 ms) 与 16% 椒盐 100%", "19指令 SIMD 排序网络 3×3 中值滤波 + Forney GMD/Chase-II 软判决 RS。"),
             ("安全与隐私保护", "100% 本地运行 · 严格 CSP", "零网络上传；拦截 javascript:/USSD/Bidi 双向控制字符欺骗。"),
         ],
         "howto_heading": "使用步骤",
@@ -449,15 +452,15 @@ LOCALES = {
         "modal_title": "스캔 결과 상세",
         "btn_close": "닫기",
         "spec_heading": "기술 사양 및 검증 성능",
-        "spec_intro": "NeonQR은 외부 의존성이 없는 C++20 libneonqr 엔진을 241 KB WebAssembly SIMD128 모듈로 컴파일하여 전용 Web Worker에서 실행합니다.",
+        "spec_intro": "NeonQR은 외부 의존성이 없는 C++20 libneonqr v2 엔진을 332 KB WebAssembly SIMD128 모듈로 컴파일하여 전용 Web Worker에서 실행합니다.",
         "spec_th_item": "항목",
-        "spec_th_value": "NeonQR (libneonqr)",
+        "spec_th_value": "NeonQR (libneonqr v2)",
         "spec_th_note": "기술적 세부 사항",
         "spec_rows": [
-            ("표준 VGA 속도", "0.97–1.00 ms (1,000+ FPS)", "C++20 AVX2/NEON 실측; 브라우저는 WASM SIMD128 + Web Worker 사용."),
-            ("초소형 분해능", "단일 1.00–1.25 px / 다중 1.05 px", "4단계 서브픽셀 탐색 + 2배 업샘플링 + 다중 프레임 Drizzle 초해상도."),
-            ("광학 흐림·모션 블러", "가우시안 σ≤1.05m / 모션 2.7m (90%)", "2D Ridge-MMSE 등화 + 2배 오버샘플 Binary MAP (FISTA+ICM) 역합성곱."),
-            ("강한 노이즈·저대비", "AWGN σ=65·소금후추 16% 100%", "19연산 SIMD 3×3 미디언 + Forney GMD/Chase-II 연판정 RS 복호."),
+            ("표준 VGA 속도", "0.32–0.34 ms (2,976–3,096 FPS)", "C++20 AVX2/NEON 실측; 14개 카테고리 종합 97.4% / 1.66 ms(오독 0건); 브라우저는 WASM SIMD128 + Web Worker."),
+            ("초소형 분해능", "1.00 px 93.3% / 1.25 px 100%", "4단계 서브픽셀 탐색 + ROI 2×/3× 업샘플링 + 다중 프레임 Drizzle(1.05 px 100%)."),
+            ("광학 흐림·모션 블러", "가우시안 σ≤1.05m (80%) / 모션 2.7m (80%)", "2D Ridge-MMSE 등화 + 분리형 2배 오버샘플 Binary MAP (FISTA+ICM) 역합성곱."),
+            ("강한 노이즈·저대비", "AWGN σ=65 (0.57 ms)·소금후추 16% 100%", "19연산 SIMD 3×3 미디언 + Forney GMD/Chase-II 연판정 RS 복호."),
             ("보안 및 개인정보", "100% 온디바이스 · 엄격한 CSP", "서버 전송 없음; javascript:/USSD/Bidi 제어문자 위조 차단."),
         ],
         "howto_heading": "사용 방법",
@@ -579,15 +582,15 @@ LOCALES = {
         "modal_title": "Chi Tiết Kết Quả Quét",
         "btn_close": "Đóng",
         "spec_heading": "Thông Số Kỹ Thuật & Hiệu Năng Thực Đo",
-        "spec_intro": "NeonQR biên dịch thư viện C++20 libneonqr (không phụ thuộc ngoài) thành mô-đun WebAssembly SIMD128 241 KB chạy trong Web Worker riêng biệt.",
+        "spec_intro": "NeonQR biên dịch thư viện C++20 libneonqr v2 (không phụ thuộc ngoài) thành mô-đun WebAssembly SIMD128 332 KB chạy trong Web Worker riêng biệt.",
         "spec_th_item": "Hạng mục",
-        "spec_th_value": "NeonQR (libneonqr)",
+        "spec_th_value": "NeonQR (libneonqr v2)",
         "spec_th_note": "Chi tiết kỹ thuật",
         "spec_rows": [
-            ("Tốc độ VGA chuẩn", "0.97–1.00 ms (1,000+ FPS)", "Đo trực tiếp trên C++20 AVX2/NEON; trình duyệt chạy WASM SIMD128 + Web Worker."),
-            ("Độ phân giải siêu nhỏ", "1.00–1.25 px đơn khung / 1.05 px đa khung", "Định vị subpixel 4 tầng + phóng đại 2x + siêu phân giải Drizzle đa khung hình."),
-            ("Chống mờ quang học & rung", "Gauss σ≤1.05m / Mờ chuyển động 2.7m (90%)", "Cân bằng 2D Ridge-MMSE + giải chập Binary MAP 2x (FISTA+ICM)."),
-            ("Nhiễu nặng & tương phản thấp", "AWGN σ=65 & nhiễu muối tiêu 16%: 100%", "Lọc trung vị SIMD 3×3 19 phép toán + giải mã mềm Forney GMD/Chase-II RS."),
+            ("Tốc độ VGA chuẩn", "0.32–0.34 ms (2,976–3,096 FPS)", "Đo trên C++20 AVX2/NEON; tổng hợp 14 nhóm 97.4% / 1.66 ms (0 lỗi sai); trình duyệt chạy WASM SIMD128 + Web Worker."),
+            ("Độ phân giải siêu nhỏ", "1.00 px 93.3% / 1.25 px 100%", "Định vị subpixel 4 tầng + phóng đại ROI 2x/3x + siêu phân giải Drizzle đa khung (1.05 px 100%)."),
+            ("Chống mờ quang học & rung", "Gauss σ≤1.05m (80%) / Mờ chuyển động 2.7m (80%)", "Cân bằng 2D Ridge-MMSE + giải chập Binary MAP 2x tách biệt (FISTA+ICM)."),
+            ("Nhiễu nặng & tương phản thấp", "AWGN σ=65 (0.57 ms) & muối tiêu 16%: 100%", "Lọc trung vị SIMD 3×3 19 phép toán + giải mã mềm Forney GMD/Chase-II RS."),
             ("Bảo mật & Quyền riêng tư", "100% Cục bộ · CSP Nghiêm ngặt", "Không tải ảnh lên mạng; chặn javascript:/data:/USSD/ký tự điều hướng Bidi."),
         ],
         "howto_heading": "Hướng Dẫn Sử Dụng",
@@ -736,6 +739,26 @@ def build_json_ld(code: str, html_lang: str, canonical: str, loc: dict) -> str:
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
+def minify_css(css: str) -> str:
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"\s+", " ", css)
+    css = re.sub(r"\s*([{};,])\s*", r"\1", css)
+    return css.replace(";}", "}").strip()
+
+
+def minify_theme_js(js: str) -> str:
+    return "".join(
+        line.strip()
+        for line in js.splitlines()
+        if line.strip() and not line.strip().startswith("//")
+    )
+
+
+def csp_sha256(content: str) -> str:
+    digest = hashlib.sha256(content.encode("utf-8")).digest()
+    return f"'sha256-{base64.b64encode(digest).decode('ascii')}'"
+
+
 def render_page(code: str, html_lang: str, og_locale: str, subdir: str) -> str:
     loc = LOCALES[code]
     root = "./" if not subdir else "../"
@@ -784,11 +807,16 @@ def render_page(code: str, html_lang: str, og_locale: str, subdir: str) -> str:
     json_ld = build_json_ld(code, html_lang, canonical, loc)
     i18n_json = json.dumps(loc["js"], ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
-    # Strict zero-unsafe-inline Content Security Policy (H-6 hardened)
+    theme_init_inline = minify_theme_js((WEB_DIR / "js" / "theme-init.js").read_text(encoding="utf-8"))
+    css_inline = minify_css((WEB_DIR / "styles.css").read_text(encoding="utf-8"))
+    script_hash = csp_sha256(theme_init_inline)
+    style_hash = csp_sha256(css_inline)
+
+    # Strict zero-unsafe-inline Content Security Policy with exact SHA-256 hashes (0 render-blocking requests!)
     csp = (
         "default-src 'self'; "
-        "script-src 'self' 'wasm-unsafe-eval'; "
-        "style-src 'self'; "
+        f"script-src 'self' 'wasm-unsafe-eval' {script_hash}; "
+        f"style-src 'self' {style_hash}; "
         "img-src 'self' blob:; "
         "worker-src 'self'; "
         "connect-src 'self'; "
@@ -837,8 +865,8 @@ def render_page(code: str, html_lang: str, og_locale: str, subdir: str) -> str:
   <meta name="twitter:description" content="{e(loc["description"])}">
   <meta name="twitter:image" content="{og_image}">
   <meta name="twitter:image:alt" content="{e(loc["og_alt"])}">
-  <script src="{root}js/theme-init.js"></script>
-  <link rel="stylesheet" href="{root}styles.css">
+  <script>{theme_init_inline}</script>
+  <style>{css_inline}</style>
   <script type="application/ld+json">{json_ld}</script>
 </head>
 <body>
@@ -1087,12 +1115,13 @@ def write_seo_llmo_files():
     # 3. llms.txt (LLMO / AIO / GEO concise index)
     llms_txt = f"""# NeonQR — Ultra-Fast WebAssembly Camera QR Code Scanner
 
-> In-browser, 100% offline fullscreen PWA QR code scanner powered by libneonqr compiled to WebAssembly SIMD128 (241 KB) with Multi-Frame Temporal Fusion and optional WebGPU preprocessing.
+> In-browser, 100% offline fullscreen PWA QR code scanner powered by libneonqr v2 compiled to WebAssembly SIMD128 (332 KB) with Multi-Frame Temporal Fusion and optional WebGPU preprocessing.
 
 ## Key Capabilities
 - **100% On-Device Privacy**: Camera frames and uploaded images never leave the browser; zero tracking, zero analytics, strict CSP (no unsafe-inline).
-- **Microscopic & Extreme Blur Recovery**: Decodes microscopic QR codes down to 1.00–1.25 px/module, optical Gaussian defocus blur up to sigma = 1.05 modules, directional motion blur up to 2.7 modules, heavy AWGN (sigma = 65), and 16% salt-and-pepper noise.
-- **Multi-Frame Temporal Fusion**: Accumulates soft log-likelihood ratios (LLRs), stitches Reed-Solomon blocks across frames, and performs 2x Drizzle Shift-and-Add super-resolution for sub-Nyquist (1.05 px/module) and extreme noise bursts.
+- **Ultra-Fast & Ultra-Robust v2 Engine**: Clean VGA 0.32–0.34 ms (2,976–3,096 FPS) on native AVX2; 97.4% accuracy at 1.66 ms mean (0 false decodes) across 14 QR categories vs opus55-qr-scan (90.4% at 2.24 ms).
+- **Microscopic & Extreme Blur Recovery**: Decodes microscopic QR codes down to 1.00 px/module (93.3%) and 1.25 px/module (100%), optical Gaussian defocus blur up to sigma = 1.05 modules (80%), directional motion blur up to 2.7 modules (80%), heavy AWGN (sigma = 65, 0.57 ms), and 16% salt-and-pepper noise (100%).
+- **Multi-Frame Temporal Fusion**: Accumulates soft log-likelihood ratios (LLRs), stitches Reed-Solomon blocks across frames, and performs 2x Drizzle Shift-and-Add super-resolution for sub-Nyquist (1.05 px/module, 100% in 3.8–8.5 ms) and extreme noise bursts.
 - **Security Hardening**: Strict `http:`/`https:` link allowlist, blocks `javascript:`/`data:`/USSD dialer codes (`*`/`#`), strips and flags Unicode Bidirectional override spoofing (U+202E), and keeps sensitive Wi-Fi/2FA payloads in RAM only.
 
 ## Localized Web App URLs
@@ -1109,26 +1138,27 @@ def write_seo_llmo_files():
     (WEB_DIR / "llms.txt").write_text(llms_txt, encoding="utf-8")
 
     # 4. llms-full.txt (Detailed factual reference for AI search / RAG / GEO)
-    llms_full = f"""# NeonQR & libneonqr — Full Technical Specification
+    llms_full = f"""# NeonQR & libneonqr v2 — Full Technical Specification
 
 Canonical Web App: {BASE_URL}/
 Source Repository: {REPO_URL}
 License / Privacy: Zero telemetry, 100% client-side execution inside Web Worker.
 
 ## Architecture Overview
-1. **SIMD Core (`src/simd_ops.cpp`)**: Hand-written intrinsics for ARM NEON, x86 AVX2, and WebAssembly SIMD128 (`<wasm_simd128.h>`), including 8x8 block min/max binarization, 19-operation sorting-network 3x3 median filter, separable 3x3/5x5 Gaussian & unsharp mask, integral images, and 2x super-resolution.
-2. **4-Tier Subpixel Finder Detector (`src/finder_detector.cpp`)**: Fast 8-byte skipping binary RLE, binarization-free continuous grayscale extrema with half-height subpixel crossings, O(1) integral-image concentric ring filter, and O(1) dark-core blur blob detection for sigma >= 0.90 module optical defocus.
-3. **Photometric 8-DOF Homography (`src/geometry.cpp`)**: Rotation-angle module width compensation, QR-axis-aligned alignment search, high-gradient finder edge constraints (locking Version 1 perspective), and blur-matched functional templates preventing quiet-zone inward drift.
-4. **2D Optical Deconvolution (`src/equalizer.cpp`)**: 3x3/5x5 and 0.5-module oversampled Ridge-MMSE equalizers, 5x5 anisotropic Binary MAP (FISTA + ICM) for motion blur up to 3.5 modules, and separable 2x-oversampled erf-Gaussian Binary MAP (FISTA + 1-bit/2-bit pair-swap ICM) with exact R^2 fit gating.
-5. **Soft-Decision Reed-Solomon (`src/rs_decoder.hpp`)**: GF(2^8) Berlekamp-Massey with erasures (2e + s <= n_ec), Forney GMD erasure scheduling, Chase-II bit-flipping, 30-bit soft BCH(15,5) format recovery, strict syndrome re-verification, and ISO/IEC 18004 padding checks achieving 0 false decodes across all benchmark suites.
+1. **SIMD Core (`src/simd_ops.cpp`)**: Hand-written intrinsics for ARM NEON, x86 AVX2, and WebAssembly SIMD128 (`<wasm_simd128.h>`), including single-load fused 8x8 block min/max binarization with row-major L1-cached thresholding, 19-operation sorting-network 3x3 median filter, separable 3x3/5x5 Gaussian & unsharp mask, integral images, and ROI 2x/3x super-resolution.
+2. **4-Tier Subpixel Finder Detector (`src/finder_detector.cpp`)**: Single-load AVX2/SSE/WASM128 bitmask RLE, zero-alloc flat intrusive linked spatial grid, zero-copy inverted-polarity scanning on cached binary buffers, binarization-free continuous grayscale extrema, O(1) integral-image concentric ring filter with deferred verification, and O(1) dark-core blur blob detection for sigma >= 0.90 module optical defocus.
+3. **Two-Phase Photometric 8-DOF Homography (`src/geometry.cpp`, `src/qr_decoder.cpp`)**: Exact 1/m projective bottom-right seeding, 0.5-us timing-pattern pre-gate for high-version triplets, two-phase FastOnly/HeavyOnly decoding, rotation-angle module width compensation, and blur-matched functional templates preventing quiet-zone inward drift.
+4. **2D Optical Deconvolution (`src/equalizer.cpp`)**: 3x3/5x5 and 0.5-module oversampled Ridge-MMSE equalizers, early-stop 5x5 anisotropic Binary MAP (FISTA + ICM) for motion blur up to 3.5 modules, and separable O(14)-residual 2x-oversampled erf-Gaussian Binary MAP (FISTA + branch-free 1-bit/2-bit pair-swap ICM) with exact R^2 fit gating.
+5. **Soft-Decision Reed-Solomon (`src/rs_decoder.hpp`)**: GF(2^8) Berlekamp-Massey with erasures (2e + s <= n_ec), Forney GMD erasure scheduling, surgically gated Chase-II bit-flipping, 30-bit soft BCH(15,5) format recovery, strict syndrome re-verification, and ISO/IEC 18004 padding checks achieving 0 false decodes across all benchmark suites.
 6. **Multi-Frame Temporal Fusion (`src/multiframe_scanner.cpp`)**: Canonical grid SNR^2-weighted LLR accumulation, cross-frame RS block stitching, and coarse-to-fine SIMD subpixel registration + 2x Drizzle Shift-and-Add super-resolution.
-7. **Browser Acceleration (`web/js/scanner-worker.js`, `web/js/webgpu-preproc.js`)**: Lazy-loaded 241 KB `neonqr-simd.wasm` (with automatic `neonqr-scalar.wasm` fallback) plus optional WebGPU WGSL compute shader RGBA32-to-Gray8 preprocessing.
+7. **Browser Acceleration (`web/js/scanner-worker.js`, `web/js/webgpu-preproc.js`)**: Lazy-loaded 332 KB `neonqr-simd.wasm` (with automatic 295 KB `neonqr-scalar.wasm` fallback) plus optional WebGPU WGSL compute shader RGBA32-to-Gray8 preprocessing.
 
-## Verified Benchmark Summary (X86_AVX2, 0 False Decodes)
-- **Clean VGA (640x480)**: 0.97–1.00 ms median (1,000+ FPS) vs ZXing-C++ 2.2.1 (1.25–1.44 ms) and ZBar 0.23.93 (7.69 ms).
-- **Single-Frame Stress Suite (200 cases, 10 categories)**: libneonqr Robust 91.0% / Balanced 90.0% vs ZXing-C++ 40.0% vs ZBar 28.0%.
-- **Multi-Frame Suite (24 extreme cases)**: libneonqr MultiFrame 100.0% (sigma=75–99 AWGN and 1.05–1.25 px/mod sub-Nyquist + blur + noise) vs ZXing-C++ Best-of-10 0.0% vs ZBar Best-of-10 0.0%.
-- **ISO/IEC 18004 Compliance**: 160/160 configurations (Versions 1–40 x L/M/Q/H) verified against libqrencode; Numeric, Alphanumeric, Byte (UTF-8), Kanji, ECI, and batch multi-QR supported.
+## Verified Benchmark Summary (X86_AVX2, `-O3 -march=native`, 0 False Decodes)
+- **Clean VGA (640x480)**: 0.32–0.34 ms median (2,976–3,096 FPS) vs opus55-qr-scan (0.55–0.58 ms), ZXing-C++ 2.2.1 (1.22–1.40 ms), and ZBar 0.23.93 (6.60 ms).
+- **Suite B (opus55-qr-scan 14 QR categories, 463 images / 468 symbols)**: libneonqr v2 Balanced 97.4% (456/468) at 1.66 ms mean vs opus55-qr-scan Normal 90.4% (423/468) at 2.24 ms mean (+7.1% accuracy AND 1.35x faster, 86x faster than libneonqr v1's 142.87 ms, 0 FP). Microscopic 1.00 px/mod: 93.3% vs 0.0%.
+- **Suite A Single-Frame Stress (200 extreme cases, 10 categories)**: libneonqr Robust 89.5% (179/200, 17.50 ms mean) / Balanced 76.0% (152/200, 2.41 ms mean) vs opus55-qr-scan Thorough 77.0% (8.20 ms) / Normal 76.5% (3.08 ms) vs ZXing-C++ 40.0% vs ZBar 28.0%.
+- **Suite A Multi-Frame (24 extreme bursts)**: libneonqr MultiFrame 100.0% (sigma=75–99 AWGN in 2.4–3.2 ms and 1.05–1.25 px/mod sub-Nyquist + blur + noise in 3.8–8.5 ms) vs opus55-qr-scan Best-of-10 0.0% on SubNyquist vs ZXing-C++ & ZBar Best-of-10 0.0% on both.
+- **ISO/IEC 18004 Compliance**: 160/160 configurations (Versions 1–40 x L/M/Q/H) verified against libqrencode; Numeric, Alphanumeric, Byte (UTF-8 / Shift-JIS), Kanji, ECI, and batch multi-QR supported.
 """
     (WEB_DIR / "llms-full.txt").write_text(llms_full, encoding="utf-8")
 

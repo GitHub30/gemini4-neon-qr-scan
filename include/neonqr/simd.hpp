@@ -28,11 +28,23 @@ void to_grayscale(const ImageView& src, uint8_t* dst);
 void compute_integral(const uint8_t* gray, int w, int h, int32_t* integral);
 
 // Fast SIMD local block min-max binarization (0 = light, 255 = dark; inverted flips polarity).
-// Uses block_size (4 or 8) with 3x3 or 5x5 neighborhood smoothing and low contrast threshold.
+// Uses block_size (4 or 8) with separable 3x3/5x5 neighborhood smoothing and threshold propagation.
 void binarize_block_minmax(const uint8_t* gray, int w, int h, int block_size,
                            int min_contrast, bool inverted, uint8_t* bin_out,
                            std::vector<uint8_t>& scratch_min,
                            std::vector<uint8_t>& scratch_max);
+
+// Same as binarize_block_minmax, also caching the (bw * bh) threshold grid into thresh_out
+// so opposite-polarity binarization can reuse it in ~30 us via binarize_apply_thresh().
+void binarize_block_minmax_cached(const uint8_t* gray, int w, int h, int block_size,
+                                  int min_contrast, bool inverted, uint8_t* bin_out,
+                                  std::vector<uint8_t>& scratch_min,
+                                  std::vector<uint8_t>& scratch_max,
+                                  std::vector<uint8_t>& thresh_out);
+
+// Apply a precomputed (bw * bh) block threshold grid using 32-wide AVX2 / 16-wide NEON/WASM128.
+void binarize_apply_thresh(const uint8_t* gray, int w, int h, int block_size,
+                           const uint8_t* thresh_grid, bool inverted, uint8_t* bin_out);
 
 // Fast SIMD integral-image adaptive mean binarization (window = 2*radius + 1).
 // Pixel is dark (255) if gray < local_mean - offset (or > local_mean + offset when inverted).

@@ -140,7 +140,13 @@ bool solve_homography_ls(const std::vector<Point2f>& src, const std::vector<Poin
 std::vector<FinderTriplet> find_finder_triplets(const std::vector<FinderCandidate>& finders,
                                                 int img_w, int img_h, int max_triplets) {
     std::vector<FinderTriplet> triplets;
-    const size_t n = std::min<size_t>(finders.size(), 36);
+    size_t n = std::min<size_t>(finders.size(), 48);
+    if (n > 24) {
+        // Keep all strong finders (supports up to 16 simultaneous QRs!), cap weak texture specks at 24
+        size_t strong_end = 24;
+        while (strong_end < n && finders[strong_end].score >= 18.0f) ++strong_end;
+        n = strong_end;
+    }
     if (n < 3) return triplets;
 
     for (size_t i = 0; i < n; ++i) {
@@ -148,15 +154,16 @@ std::vector<FinderTriplet> find_finder_triplets(const std::vector<FinderCandidat
             if (finders[i].inverted != finders[j].inverted) continue;
             float mij_ratio = std::max(finders[i].module_size, finders[j].module_size) /
                               std::max(0.5f, std::min(finders[i].module_size, finders[j].module_size));
-            if (mij_ratio > 2.3f) continue;
+            if (mij_ratio > 2.9f) continue;
 
             for (size_t k = j + 1; k < n; ++k) {
                 if (finders[i].inverted != finders[k].inverted) continue;
                 float m_min = std::min({finders[i].module_size, finders[j].module_size, finders[k].module_size});
                 float m_max = std::max({finders[i].module_size, finders[j].module_size, finders[k].module_size});
-                if (m_max / std::max(0.5f, m_min) > 2.3f) continue;
+                if (m_max / std::max(0.5f, m_min) > 2.9f) continue;
 
                 const FinderCandidate* pts[3] = {&finders[i], &finders[j], &finders[k]};
+                const int ids[3] = {static_cast<int>(i), static_cast<int>(j), static_cast<int>(k)};
                 float d01 = dist2f(pts[0]->x, pts[0]->y, pts[1]->x, pts[1]->y);
                 float d12 = dist2f(pts[1]->x, pts[1]->y, pts[2]->x, pts[2]->y);
                 float d20 = dist2f(pts[2]->x, pts[2]->y, pts[0]->x, pts[0]->y);
@@ -173,30 +180,32 @@ std::vector<FinderTriplet> find_finder_triplets(const std::vector<FinderCandidat
 
                 float m_avg = (pts[0]->module_size + pts[1]->module_size + pts[2]->module_size) / 3.0f;
                 if (leg1 < 8.5f * m_avg || leg2 < 8.5f * m_avg) continue;
-                if (leg1 > 220.0f * m_avg || leg2 > 220.0f * m_avg) continue;
+                if (leg1 > 225.0f * m_avg || leg2 > 225.0f * m_avg) continue;
 
                 float leg_ratio = std::max(leg1, leg2) / std::max(1e-3f, std::min(leg1, leg2));
-                if (leg_ratio > 2.2f) continue;
+                if (leg_ratio > 2.6f) continue;
 
                 float cos_t = (leg1 * leg1 + leg2 * leg2 - hyp * hyp) / (2.0f * leg1 * leg2);
-                if (std::fabs(cos_t) > 0.72f) continue;
+                if (std::fabs(cos_t) > 0.74f) continue;
 
                 const FinderCandidate* tl = pts[tl_idx];
                 const FinderCandidate* pa = pts[a_idx];
                 const FinderCandidate* pb = pts[b_idx];
                 float cross = (pa->x - tl->x) * (pb->y - tl->y) - (pa->y - tl->y) * (pb->x - tl->x);
-                const FinderCandidate* tr = (cross > 0.0f) ? pa : pb;
-                const FinderCandidate* bl = (cross > 0.0f) ? pb : pa;
+                const bool pa_is_tr = (cross > 0.0f);
+                const FinderCandidate* tr = pa_is_tr ? pa : pb;
+                const FinderCandidate* bl = pa_is_tr ? pb : pa;
+                const int id_tl = ids[tl_idx];
+                const int id_tr = pa_is_tr ? ids[a_idx] : ids[b_idx];
+                const int id_bl = pa_is_tr ? ids[b_idx] : ids[a_idx];
 
                 float br_x = tr->x + bl->x - tl->x;
                 float br_y = tr->y + bl->y - tl->y;
-                float margin = 4.0f * m_avg;
+                float margin = 6.0f * m_avg;
                 if (br_x < -margin || br_x > img_w + margin || br_y < -margin || br_y > img_h + margin) {
                     continue;
                 }
 
-                // Exact rotation-angle compensation for horizontal/vertical finder width inflation:
-                // A square rotated by theta has horizontal/vertical cross-section width = 7*m / max(|cos|, |sin|)
                 float theta = std::atan2(tr->y - tl->y, tr->x - tl->x);
                 float rot_factor = std::max(std::fabs(std::cos(theta)), std::fabs(std::sin(theta)));
                 float m_rot = m_avg * rot_factor;
@@ -204,23 +213,40 @@ std::vector<FinderTriplet> find_finder_triplets(const std::vector<FinderCandidat
                 float avg_leg = 0.5f * (leg1 + leg2);
                 float est_dim_rot = avg_leg / std::max(0.5f, m_rot) + 7.0f;
                 float est_dim_raw = avg_leg / std::max(0.5f, m_avg) + 7.0f;
-                if (est_dim_rot > 192.0f && est_dim_raw > 192.0f) continue;
+                if (est_dim_rot > 195.0f && est_dim_raw > 195.0f) continue;
                 int ver_rot = std::clamp(static_cast<int>(std::lround((est_dim_rot - 17.0f) / 4.0f)), 1, 40);
                 int ver_raw = std::clamp(static_cast<int>(std::lround((est_dim_raw - 17.0f) / 4.0f)), 1, 40);
+                int ver_alt = (ver_raw != ver_rot) ? ver_raw : 0;
 
-                float geom_pen = 1.0f / (1.0f + 2.5f * std::fabs(cos_t) +
-                                         1.5f * (leg_ratio - 1.0f) +
-                                         1.2f * (m_max / std::max(0.5f, m_min) - 1.0f));
+                // Under perspective foreshortening, exact projective module count along a leg is L / sqrt(m0 * m1)!
+                if (m_max / std::max(0.5f, m_min) > 1.15f) {
+                    float d_tr = dist2f(tl->x, tl->y, tr->x, tr->y);
+                    float d_bl = dist2f(tl->x, tl->y, bl->x, bl->y);
+                    float m_tr_gm = std::sqrt(std::max(0.25f, tl->module_size * tr->module_size)) * rot_factor;
+                    float m_bl_gm = std::sqrt(std::max(0.25f, tl->module_size * bl->module_size)) * rot_factor;
+                    float est_dim_gm = 0.5f * (d_tr / std::max(0.5f, m_tr_gm) + d_bl / std::max(0.5f, m_bl_gm)) + 7.0f;
+                    int ver_gm = std::clamp(static_cast<int>(std::lround((est_dim_gm - 17.0f) / 4.0f)), 1, 40);
+                    if (ver_gm != ver_rot) ver_alt = ver_gm;
+                }
+
+                // Prefer geometrically tight, compact triplets (stops cross-QR triplets in multi-QR grids!)
+                float dim_pen = (n >= 6) ? (1.0f / (1.0f + 0.018f * std::max(0.0f, est_dim_rot - 33.0f))) : 1.0f;
+                float geom_pen = dim_pen / (1.0f + 3.2f * std::fabs(cos_t) +
+                                            2.0f * (leg_ratio - 1.0f) +
+                                            1.5f * (m_max / std::max(0.5f, m_min) - 1.0f));
                 float finder_strength = (tl->score + tr->score + bl->score) *
-                                        (1.0f + 0.1f * std::min(tl->count + tr->count + bl->count, 24));
+                                        (1.0f + 0.08f * std::min(tl->count + tr->count + bl->count, 24));
 
                 FinderTriplet ft{};
                 ft.tl = *tl;
                 ft.tr = *tr;
                 ft.bl = *bl;
+                ft.idx_tl = id_tl;
+                ft.idx_tr = id_tr;
+                ft.idx_bl = id_bl;
                 ft.est_module_size = m_rot;
                 ft.est_version = ver_rot;
-                ft.alt_version = (ver_raw != ver_rot) ? ver_raw : 0;
+                ft.alt_version = ver_alt;
                 ft.score = finder_strength * geom_pen;
                 ft.inverted = tl->inverted;
                 triplets.push_back(ft);
@@ -236,13 +262,64 @@ std::vector<FinderTriplet> find_finder_triplets(const std::vector<FinderCandidat
     return triplets;
 }
 
+bool estimate_affine_homography(const FinderTriplet& triplet, int version,
+                                Homography& out_H) noexcept {
+    if (version < 1 || version > 40) return false;
+    const float d = static_cast<float>(qr_dimension(version));
+    Point2f src4[4] = {
+        {3.5f, 3.5f},
+        {d - 3.5f, 3.5f},
+        {3.5f, d - 3.5f},
+        {d - 3.5f, d - 3.5f},
+    };
+    Point2f dst4[4] = {
+        {triplet.tl.x, triplet.tl.y},
+        {triplet.tr.x, triplet.tr.y},
+        {triplet.bl.x, triplet.bl.y},
+        {triplet.tr.x + triplet.bl.x - triplet.tl.x,
+         triplet.tr.y + triplet.bl.y - triplet.tl.y},
+    };
+    return solve_homography_4pt(src4, dst4, out_H);
+}
+
+float quick_triplet_finder_contrast(const uint8_t* gray, int w, int h,
+                                    const Homography& H, int version, bool inverted) noexcept {
+    const double d = static_cast<double>(qr_dimension(version));
+    const double centers[3][2] = {{3.5, 3.5}, {d - 3.5, 3.5}, {3.5, d - 3.5}};
+    const float sign = inverted ? -1.0f : 1.0f;
+    float min_c = 1e9f;
+    for (int f = 0; f < 3; ++f) {
+        double u = centers[f][0], v = centers[f][1];
+        Point2f pc = H.apply(u, v);
+        if (pc.x < 1.0f || pc.x > w - 2.0f || pc.y < 1.0f || pc.y > h - 2.0f) return -1e9f;
+        float core = sample_gray_bilinear(gray, w, h, pc.x, pc.y);
+        Point2f w0 = H.apply(u + 2.0, v), w1 = H.apply(u - 2.0, v);
+        Point2f w2 = H.apply(u, v + 2.0), w3 = H.apply(u, v - 2.0);
+        float wring = 0.25f * (sample_gray_bilinear(gray, w, h, w0.x, w0.y) +
+                               sample_gray_bilinear(gray, w, h, w1.x, w1.y) +
+                               sample_gray_bilinear(gray, w, h, w2.x, w2.y) +
+                               sample_gray_bilinear(gray, w, h, w3.x, w3.y));
+        Point2f o0 = H.apply(u + 3.0, v), o1 = H.apply(u - 3.0, v);
+        Point2f o2 = H.apply(u, v + 3.0), o3 = H.apply(u, v - 3.0);
+        float oring = 0.25f * (sample_gray_bilinear(gray, w, h, o0.x, o0.y) +
+                               sample_gray_bilinear(gray, w, h, o1.x, o1.y) +
+                               sample_gray_bilinear(gray, w, h, o2.x, o2.y) +
+                               sample_gray_bilinear(gray, w, h, o3.x, o3.y));
+        float c_in = sign * (wring - core);
+        float c_out = sign * (wring - oring);
+        // Under heavy defocus blur, outer ring fades into quiet zone while c_in remains positive
+        float c = std::max(std::min(c_in, c_out), 0.45f * c_in);
+        if (c < min_c) min_c = c;
+    }
+    return min_c;
+}
+
 bool find_alignment_pattern(const uint8_t* gray, int w, int h,
                             float px, float py, float ux, float uy, float vx, float vy,
                             bool inverted, float search_radius_px, Point2f& out_pos) noexcept {
     float mod_px = 0.5f * (std::hypot(ux, uy) + std::hypot(vx, vy));
-    float base_step = std::max(0.5f, std::min(1.5f, mod_px * 0.4f));
-    // Only widen coarse step when radius/step > 22 (eliminates 62,500-probe blowup on bogus V20-V40 triplets)
-    float step = std::max(base_step, search_radius_px / 22.0f);
+    float base_step = std::max(0.6f, std::min(1.6f, mod_px * 0.45f));
+    float step = std::max(base_step, search_radius_px / 10.0f);
     float best_score = 4.0f;
     float best_x = px;
     float best_y = py;
@@ -289,29 +366,31 @@ bool find_alignment_pattern(const uint8_t* gray, int w, int h,
 
 bool estimate_initial_homography(const uint8_t* gray, int w, int h,
                                  const FinderTriplet& triplet, int version,
-                                 Homography& out_H) noexcept {
+                                 Homography& out_H, bool fast_only) noexcept {
     if (version < 1 || version > 40) return false;
     const float d = static_cast<float>(qr_dimension(version));
     const float span = d - 7.0f;
 
-    // Local QR module basis vectors from the 3 finder patterns (handles any rotation + skew!)
     const float ux = (triplet.tr.x - triplet.tl.x) / span;
     const float uy = (triplet.tr.y - triplet.tl.y) / span;
     const float vx = (triplet.bl.x - triplet.tl.x) / span;
     const float vy = (triplet.bl.y - triplet.tl.y) / span;
 
-    Point2f src4[4] = {
+    const Point2f src4[4] = {
         {3.5f, 3.5f},
         {d - 3.5f, 3.5f},
         {3.5f, d - 3.5f},
         {d - 3.5f, d - 3.5f},
     };
+    const Point2f br_affine = {
+        triplet.tr.x + triplet.bl.x - triplet.tl.x,
+        triplet.tr.y + triplet.bl.y - triplet.tl.y,
+    };
     Point2f dst4[4] = {
         {triplet.tl.x, triplet.tl.y},
         {triplet.tr.x, triplet.tr.y},
         {triplet.bl.x, triplet.bl.y},
-        {triplet.tr.x + triplet.bl.x - triplet.tl.x,
-         triplet.tr.y + triplet.bl.y - triplet.tl.y},
+        br_affine,
     };
 
     Homography H_affine{};
@@ -320,50 +399,221 @@ bool estimate_initial_homography(const uint8_t* gray, int w, int h,
     }
     out_H = H_affine;
 
-    if (version >= 2) {
-        float frac = (d - 10.0f) / span;
-        float ax_pred = triplet.tl.x + frac * ((triplet.tr.x - triplet.tl.x) + (triplet.bl.x - triplet.tl.x));
-        float ay_pred = triplet.tl.y + frac * ((triplet.tr.y - triplet.tl.y) + (triplet.bl.y - triplet.tl.y));
-        float leg = dist2f(triplet.tl.x, triplet.tl.y, triplet.tr.x, triplet.tr.y);
-        float search_rad = std::clamp(0.28f * leg, 4.0f * triplet.est_module_size, 50.0f * triplet.est_module_size);
+    // Fast timing-only scorer (no noisy single-pixel alignment bonus when unaligned!)
+    auto quick_timing_only = [&](const Homography& cand) -> float {
+        const float sign = triplet.inverted ? 1.0f : -1.0f;
+        float sc = 0.0f;
+        const int di = static_cast<int>(d);
+        const int step_t = (di > 65) ? 2 : 1;
+        for (int i = 8; i < di - 8; i += step_t) {
+            const float t = ((i & 1) == 0) ? 1.0f : -1.0f;
+            Point2f p1 = cand.apply(i + 0.5, 6.5);
+            Point2f p2 = cand.apply(6.5, i + 0.5);
+            sc += sign * t * (sample_gray_bilinear(gray, w, h, p1.x, p1.y) +
+                              sample_gray_bilinear(gray, w, h, p2.x, p2.y));
+        }
+        return sc;
+    };
 
-        Point2f align_img{};
-        if (find_alignment_pattern(gray, w, h, ax_pred, ay_pred, ux, uy, vx, vy,
-                                   triplet.inverted, search_rad, align_img)) {
-            Point2f src_a[4] = {src4[0], src4[1], src4[2], {d - 6.5f, d - 6.5f}};
-            Point2f dst_a[4] = {dst4[0], dst4[1], dst4[2], align_img};
-            Homography H_align{};
-            if (solve_homography_4pt(src_a, dst_a, H_align)) {
-                // Quick timing-pattern & alignment consistency check so false alignment hits on
-                // heavily blurred/noisy images never corrupt a good affine homography!
-                auto quick_timing_score = [&](const Homography& cand) -> float {
-                    float sign = triplet.inverted ? 1.0f : -1.0f;
-                    float sc = 0.0f;
-                    for (int i = 8; i < static_cast<int>(d) - 8; ++i) {
-                        float t = ((i & 1) == 0) ? 1.0f : -1.0f;
-                        Point2f p1 = cand.apply(i + 0.5, 6.5);
-                        Point2f p2 = cand.apply(6.5, i + 0.5);
-                        sc += sign * t * (sample_gray_bilinear(gray, w, h, p1.x, p1.y) +
-                                          sample_gray_bilinear(gray, w, h, p2.x, p2.y));
-                    }
-                    // Also check 5x5 alignment center vs 3x3 white ring under cand
-                    Point2f ac = cand.apply(d - 6.5, d - 6.5);
-                    float c0 = sample_gray_bilinear(gray, w, h, ac.x, ac.y);
-                    float wr = 0.25f * (sample_gray_bilinear(gray, w, h, cand.apply(d - 5.5, d - 6.5).x, cand.apply(d - 5.5, d - 6.5).y) +
-                                        sample_gray_bilinear(gray, w, h, cand.apply(d - 7.5, d - 6.5).x, cand.apply(d - 7.5, d - 6.5).y) +
-                                        sample_gray_bilinear(gray, w, h, cand.apply(d - 6.5, d - 5.5).x, cand.apply(d - 6.5, d - 5.5).y) +
-                                        sample_gray_bilinear(gray, w, h, cand.apply(d - 6.5, d - 7.5).x, cand.apply(d - 6.5, d - 7.5).y));
-                    sc += 4.0f * sign * (c0 - wr);
-                    return sc;
+    auto quick_timing_score = [&](const Homography& cand) -> float {
+        float sc = quick_timing_only(cand);
+        if (version >= 2) {
+            const float sign = triplet.inverted ? 1.0f : -1.0f;
+            Point2f ac = cand.apply(d - 6.5, d - 6.5);
+            float c0 = sample_gray_bilinear(gray, w, h, ac.x, ac.y);
+            Point2f a1 = cand.apply(d - 5.5, d - 6.5);
+            Point2f a2 = cand.apply(d - 7.5, d - 6.5);
+            Point2f a3 = cand.apply(d - 6.5, d - 5.5);
+            Point2f a4 = cand.apply(d - 6.5, d - 7.5);
+            float wr = 0.25f * (sample_gray_bilinear(gray, w, h, a1.x, a1.y) +
+                                sample_gray_bilinear(gray, w, h, a2.x, a2.y) +
+                                sample_gray_bilinear(gray, w, h, a3.x, a3.y) +
+                                sample_gray_bilinear(gray, w, h, a4.x, a4.y));
+            sc += 4.0f * sign * (c0 - wr);
+        }
+        return sc;
+    };
+
+    // Exact projective seed from the 3 finder module sizes: w_i = 1 / m_i => P_BR = (w_TR*TR + w_BL*BL - w_TL*TL) / w_BR!
+    bool has_proj = false;
+    bool strong_persp = false;
+    Homography H_proj = H_affine;
+    Point2f br_proj = br_affine;
+    {
+        const float m_tl = std::max(0.8f, triplet.tl.module_size);
+        const float m_tr = std::max(0.8f, triplet.tr.module_size);
+        const float m_bl = std::max(0.8f, triplet.bl.module_size);
+        const float m_min = std::min({m_tl, m_tr, m_bl});
+        const float m_max = std::max({m_tl, m_tr, m_bl});
+        if (m_max > 1.12f * m_min) {
+            strong_persp = (m_max > 1.18f * m_min);
+            const float w_tl = 1.0f / m_tl;
+            const float w_tr = 1.0f / m_tr;
+            const float w_bl = 1.0f / m_bl;
+            const float w_br = w_tr + w_bl - w_tl;
+            const float w_min = std::min({w_tl, w_tr, w_bl});
+            if (w_br > 0.22f * w_min && w_br < 4.5f * std::max({w_tl, w_tr, w_bl})) {
+                br_proj = {
+                    (w_tr * triplet.tr.x + w_bl * triplet.bl.x - w_tl * triplet.tl.x) / w_br,
+                    (w_tr * triplet.tr.y + w_bl * triplet.bl.y - w_tl * triplet.tl.y) / w_br,
                 };
-                if (quick_timing_score(H_align) >= quick_timing_score(H_affine) - 15.0f) {
-                    out_H = H_align;
+                Point2f dst_p[4] = {dst4[0], dst4[1], dst4[2], br_proj};
+                if (solve_homography_4pt(src4, dst_p, H_proj)) {
+                    has_proj = true;
                 }
             }
         }
     }
 
-    if (version >= 7) {
+    float best_sc = quick_timing_score(out_H);
+    bool picked_proj = false;
+    if (has_proj) {
+        float t_aff = quick_timing_only(H_affine);
+        float t_prj = quick_timing_only(H_proj);
+        float p_sc = quick_timing_score(H_proj);
+        if (t_prj > t_aff + 35.0f && p_sc > best_sc + 20.0f) {
+            out_H = H_proj;
+            best_sc = p_sc;
+            picked_proj = true;
+        }
+    }
+
+    auto try_set_align = [&](const Point2f& align_img) -> bool {
+        Point2f src_a[4] = {src4[0], src4[1], src4[2], {d - 6.5f, d - 6.5f}};
+        Point2f dst_a[4] = {dst4[0], dst4[1], dst4[2], align_img};
+        Homography H_align{};
+        if (!solve_homography_4pt(src_a, dst_a, H_align)) return false;
+        float sc = quick_timing_score(H_align);
+        if (sc >= best_sc - 12.0f) {
+            out_H = H_align;
+            best_sc = sc;
+            return true;
+        }
+        return false;
+    };
+
+    auto probe_align_from_H = [&](const Homography& H_seed, float rad_mod) -> bool {
+        Point2f p_al = H_seed.apply(d - 6.5, d - 6.5);
+        Point2f p_u = H_seed.apply(d - 5.5, d - 6.5);
+        Point2f p_v = H_seed.apply(d - 6.5, d - 5.5);
+        float mod_al = 0.5f * (std::hypot(p_u.x - p_al.x, p_u.y - p_al.y) +
+                               std::hypot(p_v.x - p_al.x, p_v.y - p_al.y));
+        if (mod_al < 0.65f || mod_al > 90.0f) return false;
+        Point2f align_img{};
+        if (find_alignment_pattern(gray, w, h, p_al.x, p_al.y,
+                                   p_u.x - p_al.x, p_u.y - p_al.y,
+                                   p_v.x - p_al.x, p_v.y - p_al.y,
+                                   triplet.inverted, rad_mod * mod_al, align_img)) {
+            return try_set_align(align_img);
+        }
+        return false;
+    };
+
+    if (version >= 2) {
+        // Step 1: Ultra-fast local alignment probe around best H (and alternate affine/proj seed if distinct!)
+        bool align_ok = probe_align_from_H(out_H, 2.6f);
+        if (!align_ok && has_proj) {
+            Point2f pa = H_affine.apply(d - 6.5, d - 6.5);
+            Point2f pp = H_proj.apply(d - 6.5, d - 6.5);
+            if (dist2f(pa.x, pa.y, pp.x, pp.y) > 1.8f * triplet.est_module_size) {
+                align_ok = probe_align_from_H(picked_proj ? H_affine : H_proj, 3.2f);
+            }
+        }
+
+        if (fast_only) {
+            return true;
+        }
+
+        // Step 2: Perspective-guided search (ONLY when timing contrast indicates a sharp, non-blurred QR!)
+        if (!align_ok) {
+            // Try slightly wider alignment search around BOTH H_proj and H_affine first!
+            if (has_proj) {
+                align_ok = probe_align_from_H(H_proj, 5.2f);
+            }
+            if (!align_ok) {
+                align_ok = probe_align_from_H(H_affine, 5.5f);
+            }
+        }
+
+        if (!align_ok && strong_persp) {
+            const float t_cur = quick_timing_only(out_H);
+            const float leg = 0.5f * (dist2f(triplet.tl.x, triplet.tl.y, triplet.tr.x, triplet.tr.y) +
+                                      dist2f(triplet.tl.x, triplet.tl.y, triplet.bl.x, triplet.bl.y));
+            const Point2f br_center = has_proj ? br_proj : br_affine;
+            const float step_br = 0.12f * leg;
+            Homography H_grid_best = out_H;
+            float t_best = t_cur;
+            for (int gy = -2; gy <= 2; ++gy) {
+                for (int gx = -2; gx <= 2; ++gx) {
+                    if (gx == 0 && gy == 0) continue;
+                    Point2f dst_g[4] = {
+                        dst4[0], dst4[1], dst4[2],
+                        {br_center.x + gx * step_br, br_center.y + gy * step_br}
+                    };
+                    Homography Hg{};
+                    if (!solve_homography_4pt(src4, dst_g, Hg)) continue;
+                    float ts = quick_timing_only(Hg);
+                    if (ts > t_best) {
+                        t_best = ts;
+                        H_grid_best = Hg;
+                    }
+                }
+            }
+            // Only accept shifted BR on genuinely sharp timing improvement (never on blurred QRs!)
+            if (t_best > t_cur + 140.0f && t_best > t_cur * 1.25f) {
+                out_H = H_grid_best;
+                best_sc = quick_timing_score(out_H);
+                align_ok = probe_align_from_H(out_H, 4.5f);
+            }
+        }
+
+        if (!align_ok) {
+            Homography H_persp = out_H;
+            float fcorr = refine_homography_photometric(gray, w, h, version, triplet.inverted, H_persp, 6, true);
+            if (fcorr > 0.40f) {
+                align_ok = probe_align_from_H(H_persp, 5.0f);
+                if (!align_ok && quick_timing_only(H_persp) > quick_timing_only(out_H) + 80.0f) {
+                    out_H = H_persp;
+                    best_sc = quick_timing_score(out_H);
+                }
+            }
+        }
+
+        // Step 3: Bounded fallback search around current best prediction (<= 9.5m radius)
+        if (!align_ok) {
+            probe_align_from_H(out_H, 9.5f);
+        }
+    } else if (!fast_only && strong_persp) {
+        const float t_cur = quick_timing_only(out_H);
+        const float leg = 0.5f * (dist2f(triplet.tl.x, triplet.tl.y, triplet.tr.x, triplet.tr.y) +
+                                  dist2f(triplet.tl.x, triplet.tl.y, triplet.bl.x, triplet.bl.y));
+        const Point2f br_center = has_proj ? br_proj : br_affine;
+        const float step_br = 0.12f * leg;
+        Homography H_grid_best = out_H;
+        float t_best = t_cur;
+        for (int gy = -2; gy <= 2; ++gy) {
+            for (int gx = -2; gx <= 2; ++gx) {
+                if (gx == 0 && gy == 0) continue;
+                Point2f dst_g[4] = {
+                    dst4[0], dst4[1], dst4[2],
+                    {br_center.x + gx * step_br, br_center.y + gy * step_br}
+                };
+                Homography Hg{};
+                if (!solve_homography_4pt(src4, dst_g, Hg)) continue;
+                float ts = quick_timing_only(Hg);
+                if (ts > t_best) {
+                    t_best = ts;
+                    H_grid_best = Hg;
+                }
+            }
+        }
+        if (t_best > t_cur + 120.0f && t_best > t_cur * 1.25f) {
+            out_H = H_grid_best;
+        }
+    }
+    (void)ux; (void)uy; (void)vx; (void)vy;
+
+    if (version >= 7 && !fast_only) {
         const int cnt = alignment_center_count(version);
         const auto& coords = ALIGNMENT_CENTERS[version - 1];
         std::vector<Point2f> pts_src = {src4[0], src4[1], src4[2], src4[0], src4[1], src4[2]};
@@ -387,8 +637,6 @@ bool estimate_initial_homography(const uint8_t* gray, int w, int h,
             return false;
         };
 
-        // Probe 3 key alignment anchors first; if at least one is found, sample up to 5 more distributed anchors
-        // (8 alignment anchors + 3 finders = 22 constraints for an 8-DOF planar homography, 6x faster on V14-V40!)
         int anchor_hits = 0;
         if (cnt >= 3) {
             anchor_hits += try_align_ij(0, 1) ? 1 : 0;
@@ -408,7 +656,6 @@ bool estimate_initial_homography(const uint8_t* gray, int w, int h,
                 if ((i == 0 && j == 0) || (i == 0 && j == cnt - 1) || (i == cnt - 1 && j == 0)) continue;
                 if (cnt >= 3 && ((i == 0 && j == 1) || (i == 1 && j == 0) ||
                                  (i == cnt - 1 && j == cnt - 1))) continue;
-                // Deduplicate against earlier entries in extra[]
                 bool seen = false;
                 for (const auto& prev : extra) {
                     if (&prev == &ij) break;
@@ -431,14 +678,11 @@ bool estimate_initial_homography(const uint8_t* gray, int w, int h,
 
 float refine_homography_photometric(const uint8_t* gray, int w, int h,
                                     int version, bool inverted, Homography& H,
-                                    int max_iters) noexcept {
+                                    int max_iters, bool finders_only) noexcept {
     const int d = qr_dimension(version);
-    std::vector<uint8_t> fmap;
-    build_function_map(version, fmap);
+    const std::vector<uint8_t>& fmap = get_function_map(version);
 
-    // Quick blur diagnostic from the 3 finder patterns:
-    // Compare white-ring modulation against core-to-quiet-zone full contrast.
-    const double sign = inverted ? 1.0 : -1.0;  // Normal: dark(+1) is lower intensity
+    const double sign = inverted ? 1.0 : -1.0;
     double core_sum = 0.0, ring_sum = 0.0, qz_sum = 0.0;
     const double fcenters[3][2] = {{3.5, 3.5}, {d - 3.5, 3.5}, {3.5, d - 3.5}};
     for (int f = 0; f < 3; ++f) {
@@ -461,20 +705,19 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
               sample_gray_bilinear(gray, w, h, pq2.x, pq2.y)) / 3.0;
     double full_span = std::fabs(qz_sum - core_sum / 3.0);
     double ring_span = (-sign) * (ring_sum / 3.0 - core_sum / 3.0);
-    const bool is_heavily_blurred = (full_span > 20.0 && ring_span < 0.62 * full_span);
+    const bool is_heavily_blurred = (!finders_only && full_span > 20.0 && ring_span < 0.62 * full_span);
 
     struct FuncPt {
         double u;
         double v;
-        double target;  // in [-1, +1] (blurred template value if blurred; 0.0 on sharp edges!)
+        double target;
         double weight;
     };
-    std::vector<FuncPt> pts;
+    thread_local std::vector<FuncPt> pts;
+    pts.clear();
     pts.reserve(768);
 
     if (is_heavily_blurred) {
-        // Build padded known functional grid & convolve with fitted Gaussian PSF (sigma in {0.65, 0.90, 1.15})
-        // so photometric alignment matches the TRUE blurred finder profiles without quiet-zone inward drift!
         const int pad = 3;
         const int pw = d + 2 * pad;
         std::vector<float> M(static_cast<size_t>(pw) * pw, -1.0f);
@@ -492,7 +735,6 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
                 }
             }
         }
-        // Estimate blur sigma from ring_span / full_span ratio
         double ratio = std::clamp(ring_span / std::max(1.0, full_span), 0.1, 0.7);
         double sig = std::clamp(1.30 - 1.15 * ratio, 0.55, 1.25);
         float k1d[7];
@@ -504,7 +746,6 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
         }
         for (int i = 0; i < 7; ++i) k1d[i] /= ssum;
 
-        // Add all points inside the 3 finders + surrounding quiet zone whose 5x5 support is known
         for (int r = -1; r <= d; ++r) {
             for (int c = -1; c <= d; ++c) {
                 int pr = r + pad, pc = c + pad;
@@ -534,9 +775,12 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
             }
         }
     } else {
-        // Sharp/moderate image: add known functional module centers AND high-gradient finder edge transitions!
+        auto in_finder_zone = [&](int r, int c) noexcept {
+            return (r < 8 && c < 8) || (r < 8 && c >= d - 8) || (r >= d - 8 && c < 8);
+        };
         for (int r = 0; r < d; ++r) {
             for (int c = 0; c < d; ++c) {
+                if (finders_only && !in_finder_zone(r, c)) continue;
                 uint8_t f = fmap[static_cast<size_t>(r) * d + c];
                 if (f == 1 || f == 2) {
                     double t = (f == 2) ? 1.0 : -1.0;
@@ -550,19 +794,16 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
                 }
             }
         }
-        // High-gradient finder pattern boundary edges (target = 0.0 = exact dark/light midpoint!).
-        // Critically locks all 8 homography DOF (including perspective h6, h7) even for Version 1!
+        // High-gradient finder pattern boundary edges (target = 0.0) lock all 8 DOF even for V1 & perspective!
         const int f_orig[3][2] = {{0, 0}, {0, d - 7}, {d - 7, 0}};
         for (int fi = 0; fi < 3; ++fi) {
             int r0 = f_orig[fi][0], c0 = f_orig[fi][1];
-            // Outer 7x7 square edges (dark/light transitions at r0, r0+7, c0, c0+7)
             for (int i = 0; i < 7; ++i) {
                 pts.push_back({c0 + i + 0.5, static_cast<double>(r0), 0.0, 2.2});
                 pts.push_back({c0 + i + 0.5, static_cast<double>(r0 + 7), 0.0, 2.2});
                 pts.push_back({static_cast<double>(c0), r0 + i + 0.5, 0.0, 2.2});
                 pts.push_back({static_cast<double>(c0 + 7), r0 + i + 0.5, 0.0, 2.2});
             }
-            // Inner 5x5 and 3x3 square edges
             for (int i = 1; i < 6; ++i) {
                 pts.push_back({c0 + i + 0.5, static_cast<double>(r0 + 1), 0.0, 1.5});
                 pts.push_back({c0 + i + 0.5, static_cast<double>(r0 + 6), 0.0, 1.5});
@@ -576,7 +817,6 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
                 pts.push_back({static_cast<double>(c0 + 5), r0 + i + 0.5, 0.0, 1.8});
             }
         }
-        // Quiet-zone light ring outside the 3 finder patterns
         for (int i = 0; i < 7; ++i) {
             pts.push_back({i + 0.5, -0.5, -1.0, 0.8});
             pts.push_back({-0.5, i + 0.5, -1.0, 0.8});
@@ -603,9 +843,7 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
             sum_ii += wt * val * val;
         }
         if (sum_w < 30.0) {
-            out_mu = 128.0;
-            out_a = 1.0;
-            out_mse = 1e12;
+            out_mu = 128.0; out_a = 1.0; out_mse = 1e12;
             return -1.0;
         }
         double inv_w = 1.0 / sum_w;
@@ -615,9 +853,7 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
         double var_i = sum_ii * inv_w - mu_i * mu_i;
         double cov = sum_it * inv_w - mu_i * mu_t;
         if (var_t < 1e-6 || var_i < 1e-4) {
-            out_mu = mu_i;
-            out_a = 0.0;
-            out_mse = 1e12;
+            out_mu = mu_i; out_a = 0.0; out_mse = 1e12;
             return 0.0;
         }
         double a = cov / var_t;
@@ -696,7 +932,6 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
             for (int c = 0; c < r; ++c) {
                 JtJ[r * 8 + c] = JtJ[c * 8 + r];
             }
-            // Gentle damping (2x on projective h6, h7 for blurred; 1x on sharp so V1 perspective converges fast!)
             double damp = (r >= 6 && is_heavily_blurred) ? (lambda * 3.0) : lambda;
             JtJ[r * 8 + r] += damp * (JtJ[r * 8 + r] + 1.0);
         }
@@ -709,7 +944,7 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
 
         Point2f c_old = H.apply(d * 0.5, d * 0.5);
         Point2f c_new = cand.apply(d * 0.5, d * 0.5);
-        if (std::hypot(c_new.x - c_old.x, c_new.y - c_old.y) > std::max(3.5, 2.2 * mod_px)) {
+        if (std::hypot(c_new.x - c_old.x, c_new.y - c_old.y) > std::max(4.5, 2.8 * mod_px)) {
             lambda *= 10.0;
             continue;
         }
@@ -733,6 +968,292 @@ float refine_homography_photometric(const uint8_t* gray, int w, int h,
     }
 
     return static_cast<float>(cur_corr);
+}
+
+bool fit_curved_residual_field(const uint8_t* gray, int w, int h,
+                               int version, bool inverted, Homography& H,
+                               ResidualField& rf_out) noexcept {
+    rf_out = ResidualField{};
+    const int d = qr_dimension(version);
+    Point2f p0 = H.apply(d * 0.5, d * 0.5);
+    Point2f p1 = H.apply(d * 0.5 + 1.0, d * 0.5);
+    float mod_px = std::max(0.8f, std::hypot(p1.x - p0.x, p1.y - p0.y));
+
+    // Mode 1 (V >= 7): Progressive alignment-pattern grid + bilinear residual displacement field
+    if (version >= 7) {
+        const int cnt = alignment_center_count(version);
+        const auto& coords = ALIGNMENT_CENTERS[version - 1];
+        std::vector<Point2f> found(static_cast<size_t>(cnt) * cnt, {0.0f, 0.0f});
+        std::vector<uint8_t> have(static_cast<size_t>(cnt) * cnt, 0);
+
+        struct NodeOrder { int i, j; double dist_finder; };
+        std::vector<NodeOrder> order;
+        for (int i = 0; i < cnt; ++i) {
+            for (int j = 0; j < cnt; ++j) {
+                if ((i == 0 && j == 0) || (i == 0 && j == cnt - 1) || (i == cnt - 1 && j == 0)) continue;
+                double u = coords[j] + 0.5, v = coords[i] + 0.5;
+                double df = std::min({std::hypot(u - 3.5, v - 3.5),
+                                      std::hypot(u - (d - 3.5), v - 3.5),
+                                      std::hypot(u - 3.5, v - (d - 3.5))});
+                order.push_back({i, j, df});
+            }
+        }
+        std::sort(order.begin(), order.end(), [](const NodeOrder& a, const NodeOrder& b) {
+            return a.dist_finder < b.dist_finder;
+        });
+
+        Point2f f_src[3] = {{3.5f, 3.5f}, {d - 3.5f, 3.5f}, {3.5f, d - 3.5f}};
+        Point2f f_dst[3] = {H.apply(3.5, 3.5), H.apply(d - 3.5, 3.5), H.apply(3.5, d - 3.5)};
+        std::vector<Point2f> S = {f_src[0], f_src[1], f_src[2], f_src[0], f_src[1], f_src[2]};
+        std::vector<Point2f> D = {f_dst[0], f_dst[1], f_dst[2], f_dst[0], f_dst[1], f_dst[2]};
+
+        int n_hits = 0;
+        int since_fit = 0;
+        for (const auto& no : order) {
+            float au = static_cast<float>(coords[no.j]) + 0.5f;
+            float av = static_cast<float>(coords[no.i]) + 0.5f;
+            Point2f pred = H.apply(au, av);
+            Point2f pu = H.apply(au + 1.0f, av);
+            Point2f pv = H.apply(au, av + 1.0f);
+            float lm = 0.5f * (std::hypot(pu.x - pred.x, pu.y - pred.y) +
+                               std::hypot(pv.x - pred.x, pv.y - pred.y));
+            Point2f pos{};
+            if (find_alignment_pattern(gray, w, h, pred.x, pred.y,
+                                       pu.x - pred.x, pu.y - pred.y,
+                                       pv.x - pred.x, pv.y - pred.y,
+                                       inverted, std::max(2.2f * lm, 3.5f), pos)) {
+                found[static_cast<size_t>(no.i) * cnt + no.j] = pos;
+                have[static_cast<size_t>(no.i) * cnt + no.j] = 1;
+                S.push_back({au, av});
+                D.push_back(pos);
+                ++n_hits;
+                if (++since_fit >= 2) {
+                    Homography Hn{};
+                    if (solve_homography_ls(S, D, Hn)) H = Hn;
+                    since_fit = 0;
+                }
+            }
+        }
+        if (n_hits < 3) return false;
+        {
+            Homography Hn{};
+            if (solve_homography_ls(S, D, Hn)) H = Hn;
+        }
+
+        rf_out.nodes.resize(static_cast<size_t>(cnt));
+        for (int i = 0; i < cnt; ++i) rf_out.nodes[static_cast<size_t>(i)] = static_cast<double>(coords[i]) + 0.5;
+        rf_out.residuals.assign(static_cast<size_t>(cnt) * cnt, {0.0f, 0.0f});
+        std::vector<uint8_t> ok(static_cast<size_t>(cnt) * cnt, 0);
+
+        for (int i = 0; i < cnt; ++i) {
+            for (int j = 0; j < cnt; ++j) {
+                if (have[static_cast<size_t>(i) * cnt + j]) {
+                    Point2f p_h = H.apply(coords[j] + 0.5, coords[i] + 0.5);
+                    Point2f p_f = found[static_cast<size_t>(i) * cnt + j];
+                    rf_out.residuals[static_cast<size_t>(i) * cnt + j] = {p_f.x - p_h.x, p_f.y - p_h.y};
+                    ok[static_cast<size_t>(i) * cnt + j] = 1;
+                }
+            }
+        }
+        // Finder corner nodes
+        auto set_corner = [&](int idx, int fi) {
+            Point2f p_h = H.apply(f_src[fi].x, f_src[fi].y);
+            rf_out.residuals[static_cast<size_t>(idx)] = {f_dst[fi].x - p_h.x, f_dst[fi].y - p_h.y};
+            ok[static_cast<size_t>(idx)] = 1;
+        };
+        set_corner(0, 0);
+        set_corner(cnt - 1, 1);
+        set_corner((cnt - 1) * cnt, 2);
+
+        // Fill missing nodes iteratively from 4-neighbors
+        for (int it = 0; it < cnt; ++it) {
+            bool any = false;
+            for (int i = 0; i < cnt; ++i) {
+                for (int j = 0; j < cnt; ++j) {
+                    if (ok[static_cast<size_t>(i) * cnt + j]) continue;
+                    float sx = 0.0f, sy = 0.0f;
+                    int c = 0;
+                    const int nb[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                    for (const auto& o : nb) {
+                        int ni = i + o[0], nj = j + o[1];
+                        if (ni < 0 || ni >= cnt || nj < 0 || nj >= cnt) continue;
+                        if (ok[static_cast<size_t>(ni) * cnt + nj] != 1) continue;
+                        sx += rf_out.residuals[static_cast<size_t>(ni) * cnt + nj].x;
+                        sy += rf_out.residuals[static_cast<size_t>(ni) * cnt + nj].y;
+                        ++c;
+                    }
+                    if (c > 0) {
+                        rf_out.residuals[static_cast<size_t>(i) * cnt + j] = {sx / c, sy / c};
+                        ok[static_cast<size_t>(i) * cnt + j] = 2;
+                        any = true;
+                    }
+                }
+            }
+            for (auto& v : ok) if (v == 2) v = 1;
+            if (!any) break;
+        }
+        const float max_res = 2.5f * mod_px;
+        for (auto& r : rf_out.residuals) {
+            if (std::hypot(r.x, r.y) > max_res) r = {0.0f, 0.0f};
+        }
+        return true;
+    }
+
+    // Mode 2 (V1-V6): Quadratic cylindrical/spherical bow warp fitted via damped Gauss-Newton!
+    // Models curved bottle/can/paper distortion with 6 smooth parameters (bow_u, bow_v, bow_uv).
+    const std::vector<uint8_t>& fmap = get_function_map(version);
+    const double sign = inverted ? 1.0 : -1.0;
+
+    struct BowPt {
+        double u, v, target, weight;
+        double bu, bv, buv;
+    };
+    thread_local std::vector<BowPt> pts;
+    pts.clear();
+    pts.reserve(512);
+
+    auto add_pt = [&](double u, double v, double target, double wt) {
+        double un = u / d;
+        double vn = v / d;
+        double bu = 4.0 * un * (1.0 - un);
+        double bv = 4.0 * vn * (1.0 - vn);
+        pts.push_back({u, v, target, wt, bu, bv, bu * bv});
+    };
+
+    for (int r = 0; r < d; ++r) {
+        for (int c = 0; c < d; ++c) {
+            uint8_t f = fmap[static_cast<size_t>(r) * d + c];
+            if (f == 1 || f == 2) {
+                double t = (f == 2) ? 1.0 : -1.0;
+                double wt = 1.0;
+                // Emphasize timing patterns & alignment pattern which directly observe surface bulge!
+                if ((r == 6 && c >= 8 && c < d - 8) || (c == 6 && r >= 8 && r < d - 8)) wt = 2.5;
+                else if (r >= 9 && c >= 9) wt = 2.8;
+                add_pt(c + 0.5, r + 0.5, t, wt);
+            }
+        }
+    }
+    // Timing-pattern perpendicular edges (sharp bow signal along row 6 and col 6!)
+    for (int i = 8; i < d - 8; ++i) {
+        add_pt(i + 0.5, 6.0, 0.0, 1.4);
+        add_pt(i + 0.5, 7.0, 0.0, 1.4);
+        add_pt(6.0, i + 0.5, 0.0, 1.4);
+        add_pt(7.0, i + 0.5, 0.0, 1.4);
+    }
+
+    rf_out.has_bow = true;
+    rf_out.dim = static_cast<double>(d);
+
+    auto eval_bow = [&](const ResidualField& cand, double& out_mu, double& out_a, double& out_mse) -> double {
+        double sw = 0, si = 0, st = 0, sit = 0, stt = 0, sii = 0;
+        for (const auto& p : pts) {
+            Point2f base = H.apply(p.u, p.v);
+            Point2f off = cand.at(p.u, p.v);
+            float x = base.x + off.x, y = base.y + off.y;
+            if (x < 1.0f || x > w - 2.0f || y < 1.0f || y > h - 2.0f) continue;
+            double val = sample_gray_bilinear(gray, w, h, x, y);
+            double t = sign * p.target;
+            sw += p.weight; si += p.weight * val; st += p.weight * t;
+            sit += p.weight * val * t; stt += p.weight * t * t; sii += p.weight * val * val;
+        }
+        if (sw < 30.0) { out_mu = 128; out_a = 1; out_mse = 1e12; return -1.0; }
+        double iw = 1.0 / sw;
+        double mui = si * iw, mut = st * iw;
+        double vt = stt * iw - mut * mut, vi = sii * iw - mui * mui, cov = sit * iw - mui * mut;
+        if (vt < 1e-6 || vi < 1e-4) { out_mu = mui; out_a = 0; out_mse = 1e12; return 0.0; }
+        out_a = cov / vt;
+        out_mu = mui - out_a * mut;
+        out_mse = std::max(0.0, vi - (cov * cov) / vt);
+        return cov / std::sqrt(vt * vi);
+    };
+
+    double mu = 128.0, a = 1.0, cur_mse = 1e12;
+    double init_corr = eval_bow(rf_out, mu, a, cur_mse);
+    double cur_corr = init_corr;
+    if (cur_corr < 0.20 || a <= 1.0) {
+        rf_out.has_bow = false;
+        return false;
+    }
+
+    const float eps = static_cast<float>(std::clamp(mod_px * 0.25, 0.35, 1.0));
+    const double max_bow = 2.8 * static_cast<double>(mod_px);
+    double lambda = 0.05;
+
+    for (int iter = 0; iter < 8; ++iter) {
+        double JtJ[36]{};
+        double Jtr[6]{};
+        int used = 0;
+
+        for (const auto& p : pts) {
+            Point2f base = H.apply(p.u, p.v);
+            Point2f off = rf_out.at(p.u, p.v);
+            double x = base.x + off.x, y = base.y + off.y;
+            if (x < eps + 1.0 || x > w - 2.0 - eps || y < eps + 1.0 || y > h - 2.0 - eps) continue;
+
+            double val = sample_gray_bilinear(gray, w, h, static_cast<float>(x), static_cast<float>(y));
+            double ix = (sample_gray_bilinear(gray, w, h, static_cast<float>(x) + eps, static_cast<float>(y)) -
+                         sample_gray_bilinear(gray, w, h, static_cast<float>(x) - eps, static_cast<float>(y))) /
+                        (2.0 * eps);
+            double iy = (sample_gray_bilinear(gray, w, h, static_cast<float>(x), static_cast<float>(y) + eps) -
+                         sample_gray_bilinear(gray, w, h, static_cast<float>(x), static_cast<float>(y) - eps)) /
+                        (2.0 * eps);
+
+            double res = val - (mu + a * sign * p.target);
+            double wt = p.weight;
+            double hdel = std::max(15.0, 1.15 * a);
+            if (std::fabs(res) > hdel) wt *= hdel / std::fabs(res);
+
+            double J[6] = {
+                ix * p.bu, iy * p.bu,
+                ix * p.bv, iy * p.bv,
+                ix * p.buv, iy * p.buv,
+            };
+            for (int r = 0; r < 6; ++r) {
+                Jtr[r] -= wt * J[r] * res;
+                for (int c = r; c < 6; ++c) {
+                    JtJ[r * 6 + c] += wt * J[r] * J[c];
+                }
+            }
+            ++used;
+        }
+        if (used < 30) break;
+
+        for (int r = 0; r < 6; ++r) {
+            for (int c = 0; c < r; ++c) JtJ[r * 6 + c] = JtJ[c * 6 + r];
+            double reg = (r >= 4) ? (lambda * 2.5) : lambda;
+            JtJ[r * 6 + r] += reg * (JtJ[r * 6 + r] + 1.0);
+        }
+
+        double delta[6]{};
+        if (!solve_linear_system(JtJ, Jtr, 6, delta)) break;
+
+        ResidualField cand = rf_out;
+        cand.bow_u.x = static_cast<float>(std::clamp(cand.bow_u.x + delta[0], -max_bow, max_bow));
+        cand.bow_u.y = static_cast<float>(std::clamp(cand.bow_u.y + delta[1], -max_bow, max_bow));
+        cand.bow_v.x = static_cast<float>(std::clamp(cand.bow_v.x + delta[2], -max_bow, max_bow));
+        cand.bow_v.y = static_cast<float>(std::clamp(cand.bow_v.y + delta[3], -max_bow, max_bow));
+        cand.bow_uv.x = static_cast<float>(std::clamp(cand.bow_uv.x + delta[4], -max_bow, max_bow));
+        cand.bow_uv.y = static_cast<float>(std::clamp(cand.bow_uv.y + delta[5], -max_bow, max_bow));
+
+        double n_mu = mu, n_a = a, n_mse = cur_mse;
+        double n_corr = eval_bow(cand, n_mu, n_a, n_mse);
+        if (n_mse < cur_mse * 0.996 || n_corr > cur_corr + 1e-3) {
+            rf_out = cand;
+            mu = n_mu; a = n_a; cur_mse = n_mse; cur_corr = n_corr;
+            lambda = std::max(1e-4, lambda * 0.4);
+            double sn = std::fabs(delta[0]) + std::fabs(delta[1]) + std::fabs(delta[2]) + std::fabs(delta[3]);
+            if (sn < 0.02) break;
+        } else {
+            lambda *= 5.0;
+            if (lambda > 1e4) break;
+        }
+    }
+
+    if (cur_corr <= init_corr + 0.005) {
+        rf_out.has_bow = false;
+        return false;
+    }
+    return true;
 }
 
 }  // namespace neonqr::detail

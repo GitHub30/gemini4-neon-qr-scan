@@ -6,13 +6,11 @@
  */
 
 const CACHE_PREFIX = "neonqr-pwa-";
-const CACHE_NAME = "neonqr-pwa-v2";
+const CACHE_NAME = "neonqr-pwa-v4";
 
 const CORE_PRECACHE = [
   "./",
-  "./styles.css",
   "./manifest.webmanifest",
-  "./js/theme-init.js",
   "./js/app.js",
   "./js/qr-payload.js",
   "./js/scanner-worker.js",

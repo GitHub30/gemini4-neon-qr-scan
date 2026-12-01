@@ -6,12 +6,12 @@
       "description": "640x480 clean QR (4.0-6.3 px/mod, 0/90/180/270 deg)",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.962, "median_ms": 0.971, "p95_ms": 1.037, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.016, "median_ms": 1.002, "p95_ms": 1.341, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.000, "median_ms": 0.996, "p95_ms": 1.403, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.310, "median_ms": 1.248, "p95_ms": 1.795, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.452, "median_ms": 1.440, "p95_ms": 1.665, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 7.669, "median_ms": 7.694, "p95_ms": 8.022, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.375, "median_ms": 0.373, "p95_ms": 0.473, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.337, "median_ms": 0.336, "p95_ms": 0.411, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.334, "median_ms": 0.323, "p95_ms": 0.443, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.235, "median_ms": 1.218, "p95_ms": 1.869, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.374, "median_ms": 1.398, "p95_ms": 1.571, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 6.704, "median_ms": 6.600, "p95_ms": 7.833, "avg_frames": 0.00}
       ]
     },
     {
@@ -19,12 +19,12 @@
       "description": "360-deg rotation + strong perspective foreshortening",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.470, "median_ms": 1.474, "p95_ms": 1.591, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.485, "median_ms": 1.488, "p95_ms": 1.625, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 1.558, "median_ms": 1.562, "p95_ms": 1.675, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 19, "total": 20, "false_decodes": 0, "accuracy_pct": 95.00, "mean_ms": 1.244, "median_ms": 1.264, "p95_ms": 1.331, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 19, "total": 20, "false_decodes": 0, "accuracy_pct": 95.00, "mean_ms": 1.431, "median_ms": 1.396, "p95_ms": 2.037, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 7.346, "median_ms": 7.337, "p95_ms": 7.751, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 1, "total": 20, "false_decodes": 0, "accuracy_pct": 5.00, "mean_ms": 1.003, "median_ms": 1.030, "p95_ms": 1.472, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.787, "median_ms": 0.805, "p95_ms": 0.951, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.958, "median_ms": 0.957, "p95_ms": 1.156, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 19, "total": 20, "false_decodes": 0, "accuracy_pct": 95.00, "mean_ms": 1.145, "median_ms": 1.151, "p95_ms": 1.314, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 19, "total": 20, "false_decodes": 0, "accuracy_pct": 95.00, "mean_ms": 1.316, "median_ms": 1.284, "p95_ms": 1.809, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 6.728, "median_ms": 6.681, "p95_ms": 7.337, "avg_frames": 0.00}
       ]
     },
     {
@@ -32,12 +32,12 @@
       "description": "Tiny QR (1.6-2.2 px/mod, ~38-55px total in VGA)",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.811, "median_ms": 0.680, "p95_ms": 3.008, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.862, "median_ms": 0.687, "p95_ms": 3.939, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.908, "median_ms": 0.724, "p95_ms": 4.242, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 12, "total": 20, "false_decodes": 0, "accuracy_pct": 60.00, "mean_ms": 1.424, "median_ms": 1.230, "p95_ms": 5.030, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 12, "total": 20, "false_decodes": 0, "accuracy_pct": 60.00, "mean_ms": 1.941, "median_ms": 1.639, "p95_ms": 3.865, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 3, "total": 20, "false_decodes": 0, "accuracy_pct": 15.00, "mean_ms": 8.647, "median_ms": 7.587, "p95_ms": 11.966, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.323, "median_ms": 0.329, "p95_ms": 0.392, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.318, "median_ms": 0.323, "p95_ms": 0.415, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.292, "median_ms": 0.298, "p95_ms": 0.372, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 12, "total": 20, "false_decodes": 0, "accuracy_pct": 60.00, "mean_ms": 1.149, "median_ms": 1.150, "p95_ms": 1.344, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 12, "total": 20, "false_decodes": 0, "accuracy_pct": 60.00, "mean_ms": 1.655, "median_ms": 1.370, "p95_ms": 3.121, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 3, "total": 20, "false_decodes": 0, "accuracy_pct": 15.00, "mean_ms": 7.693, "median_ms": 6.513, "p95_ms": 11.156, "avg_frames": 0.00}
       ]
     },
     {
@@ -45,12 +45,12 @@
       "description": "Microscopic QR (1.20-1.55 px/mod, ~27-38px total)",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 17, "total": 20, "false_decodes": 0, "accuracy_pct": 85.00, "mean_ms": 1.101, "median_ms": 0.417, "p95_ms": 2.411, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 6.919, "median_ms": 0.434, "p95_ms": 65.639, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 8.617, "median_ms": 0.417, "p95_ms": 93.850, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 7, "total": 20, "false_decodes": 0, "accuracy_pct": 35.00, "mean_ms": 0.739, "median_ms": 0.739, "p95_ms": 0.865, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 7, "total": 20, "false_decodes": 0, "accuracy_pct": 35.00, "mean_ms": 0.796, "median_ms": 0.796, "p95_ms": 1.575, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 3.741, "median_ms": 3.648, "p95_ms": 5.240, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 17, "total": 20, "false_decodes": 0, "accuracy_pct": 85.00, "mean_ms": 0.286, "median_ms": 0.229, "p95_ms": 0.743, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 19, "total": 20, "false_decodes": 0, "accuracy_pct": 95.00, "mean_ms": 0.377, "median_ms": 0.228, "p95_ms": 2.032, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.833, "median_ms": 0.196, "p95_ms": 10.477, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 7, "total": 20, "false_decodes": 0, "accuracy_pct": 35.00, "mean_ms": 0.644, "median_ms": 0.652, "p95_ms": 0.747, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 7, "total": 20, "false_decodes": 0, "accuracy_pct": 35.00, "mean_ms": 0.710, "median_ms": 0.710, "p95_ms": 0.894, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 3.280, "median_ms": 3.185, "p95_ms": 3.911, "avg_frames": 0.00}
       ]
     },
     {
@@ -58,12 +58,12 @@
       "description": "Optical Gaussian defocus blur (sigma = 0.70-1.15 modules)",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 3.969, "median_ms": 3.801, "p95_ms": 5.015, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 13, "total": 20, "false_decodes": 0, "accuracy_pct": 65.00, "mean_ms": 92.777, "median_ms": 64.658, "p95_ms": 251.839, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 13, "total": 20, "false_decodes": 0, "accuracy_pct": 65.00, "mean_ms": 144.353, "median_ms": 74.255, "p95_ms": 431.523, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 1.212, "median_ms": 1.217, "p95_ms": 1.285, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 1.945, "median_ms": 1.882, "p95_ms": 3.189, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 6.292, "median_ms": 6.171, "p95_ms": 7.606, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 0.841, "median_ms": 0.822, "p95_ms": 1.101, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 2, "total": 20, "false_decodes": 0, "accuracy_pct": 10.00, "mean_ms": 6.146, "median_ms": 2.751, "p95_ms": 25.066, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 16, "total": 20, "false_decodes": 0, "accuracy_pct": 80.00, "mean_ms": 21.993, "median_ms": 15.402, "p95_ms": 95.244, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 1.027, "median_ms": 1.013, "p95_ms": 1.169, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 1.707, "median_ms": 1.693, "p95_ms": 2.057, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 5.541, "median_ms": 5.558, "p95_ms": 6.499, "avg_frames": 0.00}
       ]
     },
     {
@@ -71,12 +71,12 @@
       "description": "Directional motion blur (1.4-2.7 modules @ 0-360 deg)",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 11, "total": 20, "false_decodes": 0, "accuracy_pct": 55.00, "mean_ms": 2.537, "median_ms": 0.792, "p95_ms": 8.851, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 18, "total": 20, "false_decodes": 0, "accuracy_pct": 90.00, "mean_ms": 47.250, "median_ms": 0.833, "p95_ms": 296.819, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 18, "total": 20, "false_decodes": 0, "accuracy_pct": 90.00, "mean_ms": 79.390, "median_ms": 0.816, "p95_ms": 643.329, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 1.259, "median_ms": 1.259, "p95_ms": 1.503, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 1.742, "median_ms": 1.897, "p95_ms": 2.643, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 6.672, "median_ms": 6.402, "p95_ms": 8.456, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 11, "total": 20, "false_decodes": 0, "accuracy_pct": 55.00, "mean_ms": 0.569, "median_ms": 0.426, "p95_ms": 0.963, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 12, "total": 20, "false_decodes": 0, "accuracy_pct": 60.00, "mean_ms": 1.093, "median_ms": 0.386, "p95_ms": 5.350, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 16, "total": 20, "false_decodes": 0, "accuracy_pct": 80.00, "mean_ms": 28.612, "median_ms": 0.298, "p95_ms": 96.696, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 1.110, "median_ms": 1.099, "p95_ms": 1.270, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 1.562, "median_ms": 1.622, "p95_ms": 1.941, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 5.791, "median_ms": 5.639, "p95_ms": 6.643, "avg_frames": 0.00}
       ]
     },
     {
@@ -84,12 +84,12 @@
       "description": "Heavy Gaussian sensor noise (sigma = 30-65 gray levels)",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 10, "total": 20, "false_decodes": 0, "accuracy_pct": 50.00, "mean_ms": 3.371, "median_ms": 4.897, "p95_ms": 7.408, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 4.083, "median_ms": 5.952, "p95_ms": 9.643, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 4.207, "median_ms": 6.194, "p95_ms": 13.494, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 3.043, "median_ms": 2.840, "p95_ms": 6.271, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 4.796, "median_ms": 5.776, "p95_ms": 6.651, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 1, "total": 20, "false_decodes": 0, "accuracy_pct": 5.00, "mean_ms": 22.998, "median_ms": 22.865, "p95_ms": 25.888, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 12, "total": 20, "false_decodes": 0, "accuracy_pct": 60.00, "mean_ms": 1.004, "median_ms": 1.261, "p95_ms": 1.614, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.603, "median_ms": 0.598, "p95_ms": 0.787, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.616, "median_ms": 0.603, "p95_ms": 0.774, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 2.557, "median_ms": 2.589, "p95_ms": 2.929, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 4.172, "median_ms": 4.950, "p95_ms": 5.572, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 1, "total": 20, "false_decodes": 0, "accuracy_pct": 5.00, "mean_ms": 20.640, "median_ms": 20.584, "p95_ms": 23.042, "avg_frames": 0.00}
       ]
     },
     {
@@ -97,12 +97,12 @@
       "description": "Salt & Pepper impulse noise (5%-16% corrupted pixels)",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 2, "total": 20, "false_decodes": 0, "accuracy_pct": 10.00, "mean_ms": 3.663, "median_ms": 3.944, "p95_ms": 4.388, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 4.465, "median_ms": 4.687, "p95_ms": 5.418, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 4.475, "median_ms": 4.839, "p95_ms": 5.272, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 1.121, "median_ms": 1.112, "p95_ms": 1.193, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 2.274, "median_ms": 2.305, "p95_ms": 2.627, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 2, "total": 20, "false_decodes": 0, "accuracy_pct": 10.00, "mean_ms": 13.961, "median_ms": 13.917, "p95_ms": 15.821, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 2, "total": 20, "false_decodes": 0, "accuracy_pct": 10.00, "mean_ms": 1.009, "median_ms": 0.976, "p95_ms": 1.725, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.964, "median_ms": 0.941, "p95_ms": 1.144, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 20, "total": 20, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 0.972, "median_ms": 0.978, "p95_ms": 1.122, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 1.018, "median_ms": 1.014, "p95_ms": 1.156, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 2.050, "median_ms": 2.059, "p95_ms": 2.426, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 2, "total": 20, "false_decodes": 0, "accuracy_pct": 10.00, "mean_ms": 12.365, "median_ms": 12.407, "p95_ms": 13.240, "avg_frames": 0.00}
       ]
     },
     {
@@ -110,12 +110,12 @@
       "description": "Low contrast (28-60 gray) + harsh shadow/glare + inverted",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 16, "total": 20, "false_decodes": 0, "accuracy_pct": 80.00, "mean_ms": 3.140, "median_ms": 4.022, "p95_ms": 8.130, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 18, "total": 20, "false_decodes": 0, "accuracy_pct": 90.00, "mean_ms": 13.255, "median_ms": 1.551, "p95_ms": 139.184, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 19, "total": 20, "false_decodes": 0, "accuracy_pct": 95.00, "mean_ms": 17.939, "median_ms": 1.526, "p95_ms": 193.323, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 6, "total": 20, "false_decodes": 0, "accuracy_pct": 30.00, "mean_ms": 1.224, "median_ms": 1.230, "p95_ms": 1.303, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 6, "total": 20, "false_decodes": 0, "accuracy_pct": 30.00, "mean_ms": 1.743, "median_ms": 1.876, "p95_ms": 1.953, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 10, "total": 20, "false_decodes": 0, "accuracy_pct": 50.00, "mean_ms": 7.802, "median_ms": 8.144, "p95_ms": 8.548, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 15, "total": 20, "false_decodes": 0, "accuracy_pct": 75.00, "mean_ms": 0.541, "median_ms": 0.368, "p95_ms": 1.309, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 18, "total": 20, "false_decodes": 0, "accuracy_pct": 90.00, "mean_ms": 0.826, "median_ms": 0.337, "p95_ms": 5.354, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 19, "total": 20, "false_decodes": 0, "accuracy_pct": 95.00, "mean_ms": 4.406, "median_ms": 0.321, "p95_ms": 47.078, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 6, "total": 20, "false_decodes": 0, "accuracy_pct": 30.00, "mean_ms": 1.044, "median_ms": 1.033, "p95_ms": 1.199, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 6, "total": 20, "false_decodes": 0, "accuracy_pct": 30.00, "mean_ms": 1.540, "median_ms": 1.602, "p95_ms": 1.901, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 10, "total": 20, "false_decodes": 0, "accuracy_pct": 50.00, "mean_ms": 6.927, "median_ms": 7.179, "p95_ms": 7.644, "avg_frames": 0.00}
       ]
     },
     {
@@ -123,12 +123,12 @@
       "description": "Tiny (1.9-3.8px) + defocus + AWGN + tilt + shadow",
       "is_multiframe": false,
       "engines": [
-        {"name": "neonqr (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 48.813, "median_ms": 50.028, "p95_ms": 59.880, "avg_frames": 0.00},
-        {"name": "neonqr (Balanced)", "decoded": 11, "total": 20, "false_decodes": 0, "accuracy_pct": 55.00, "mean_ms": 398.625, "median_ms": 460.778, "p95_ms": 646.532, "avg_frames": 0.00},
-        {"name": "neonqr (Robust)", "decoded": 12, "total": 20, "false_decodes": 0, "accuracy_pct": 60.00, "mean_ms": 624.866, "median_ms": 650.891, "p95_ms": 1216.278, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 3.564, "median_ms": 3.080, "p95_ms": 11.510, "avg_frames": 0.00},
-        {"name": "ZXing-C++ (TryHarder)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 6.656, "median_ms": 6.278, "p95_ms": 12.160, "avg_frames": 0.00},
-        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 25.527, "median_ms": 24.861, "p95_ms": 31.334, "avg_frames": 0.00}
+        {"name": "neonqr (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 9.320, "median_ms": 9.274, "p95_ms": 12.054, "avg_frames": 0.00},
+        {"name": "neonqr (Balanced)", "decoded": 1, "total": 20, "false_decodes": 0, "accuracy_pct": 5.00, "mean_ms": 12.615, "median_ms": 13.197, "p95_ms": 19.627, "avg_frames": 0.00},
+        {"name": "neonqr (Robust)", "decoded": 8, "total": 20, "false_decodes": 0, "accuracy_pct": 40.00, "mean_ms": 116.004, "median_ms": 132.560, "p95_ms": 197.857, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (Fast)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 2.775, "median_ms": 2.801, "p95_ms": 3.088, "avg_frames": 0.00},
+        {"name": "ZXing-C++ (TryHarder)", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 5.740, "median_ms": 5.593, "p95_ms": 7.268, "avg_frames": 0.00},
+        {"name": "ZBar 0.23", "decoded": 0, "total": 20, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 22.355, "median_ms": 22.404, "p95_ms": 23.535, "avg_frames": 0.00}
       ]
     },
     {
@@ -136,9 +136,9 @@
       "description": "10 jittered frames with extreme AWGN (sigma = 75-99)",
       "is_multiframe": true,
       "engines": [
-        {"name": "neonqr (MultiFrame)", "decoded": 12, "total": 12, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 6.261, "median_ms": 3.146, "p95_ms": 31.945, "avg_frames": 1.00},
-        {"name": "ZXing-C++ (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 12.402, "median_ms": 12.446, "p95_ms": 14.643, "avg_frames": 0.00},
-        {"name": "ZBar (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 58.513, "median_ms": 58.763, "p95_ms": 61.734, "avg_frames": 0.00}
+        {"name": "neonqr (MultiFrame)", "decoded": 12, "total": 12, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 2.412, "median_ms": 1.641, "p95_ms": 5.654, "avg_frames": 1.00},
+        {"name": "ZXing-C++ (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 11.149, "median_ms": 10.634, "p95_ms": 13.967, "avg_frames": 0.00},
+        {"name": "ZBar (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 51.599, "median_ms": 50.141, "p95_ms": 60.437, "avg_frames": 0.00}
       ]
     },
     {
@@ -146,9 +146,9 @@
       "description": "10 jittered frames of microscopic QR (1.05-1.25 px/mod) + blur + noise",
       "is_multiframe": true,
       "engines": [
-        {"name": "neonqr (MultiFrame)", "decoded": 12, "total": 12, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 187.685, "median_ms": 179.389, "p95_ms": 576.892, "avg_frames": 1.50},
-        {"name": "ZXing-C++ (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 7.336, "median_ms": 7.233, "p95_ms": 8.383, "avg_frames": 0.00},
-        {"name": "ZBar (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 35.391, "median_ms": 35.107, "p95_ms": 36.538, "avg_frames": 0.00}
+        {"name": "neonqr (MultiFrame)", "decoded": 12, "total": 12, "false_decodes": 0, "accuracy_pct": 100.00, "mean_ms": 8.463, "median_ms": 3.563, "p95_ms": 19.772, "avg_frames": 1.08},
+        {"name": "ZXing-C++ (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 6.866, "median_ms": 6.881, "p95_ms": 7.582, "avg_frames": 0.00},
+        {"name": "ZBar (Best-of-N)", "decoded": 0, "total": 12, "false_decodes": 0, "accuracy_pct": 0.00, "mean_ms": 32.598, "median_ms": 32.812, "p95_ms": 35.665, "avg_frames": 0.00}
       ]
     }
   ]

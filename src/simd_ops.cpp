@@ -163,36 +163,335 @@ void compute_integral(const uint8_t* gray, int w, int h, int32_t* integral) {
     }
 }
 
-void binarize_block_minmax(const uint8_t* gray, int w, int h, int block_size,
-                           int min_contrast, bool inverted, uint8_t* bin_out,
-                           std::vector<uint8_t>& scratch_min,
-                           std::vector<uint8_t>& scratch_max) {
+namespace {
+
+inline void simd_min_into(uint8_t* __restrict dst, const uint8_t* __restrict src, int n) noexcept {
+    int x = 0;
+#if defined(NEONQR_SIMD_AVX2)
+    for (; x + 32 <= n; x += 32) {
+        __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + x));
+        __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + x));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + x), _mm256_min_epu8(a, b));
+    }
+#elif defined(NEONQR_SIMD_NEON)
+    for (; x + 16 <= n; x += 16) {
+        uint8x16_t a = vld1q_u8(dst + x);
+        uint8x16_t b = vld1q_u8(src + x);
+        vst1q_u8(dst + x, vminq_u8(a, b));
+    }
+#elif defined(NEONQR_SIMD_WASM128)
+    for (; x + 16 <= n; x += 16) {
+        v128_t a = wasm_v128_load(dst + x);
+        v128_t b = wasm_v128_load(src + x);
+        wasm_v128_store(dst + x, wasm_u8x16_min(a, b));
+    }
+#endif
+    for (; x < n; ++x) {
+        if (src[x] < dst[x]) dst[x] = src[x];
+    }
+}
+
+inline void simd_max_into(uint8_t* __restrict dst, const uint8_t* __restrict src, int n) noexcept {
+    int x = 0;
+#if defined(NEONQR_SIMD_AVX2)
+    for (; x + 32 <= n; x += 32) {
+        __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + x));
+        __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + x));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + x), _mm256_max_epu8(a, b));
+    }
+#elif defined(NEONQR_SIMD_NEON)
+    for (; x + 16 <= n; x += 16) {
+        uint8x16_t a = vld1q_u8(dst + x);
+        uint8x16_t b = vld1q_u8(src + x);
+        vst1q_u8(dst + x, vmaxq_u8(a, b));
+    }
+#elif defined(NEONQR_SIMD_WASM128)
+    for (; x + 16 <= n; x += 16) {
+        v128_t a = wasm_v128_load(dst + x);
+        v128_t b = wasm_v128_load(src + x);
+        wasm_v128_store(dst + x, wasm_u8x16_max(a, b));
+    }
+#endif
+    for (; x < n; ++x) {
+        if (src[x] > dst[x]) dst[x] = src[x];
+    }
+}
+
+inline void simd_minmax_init(uint8_t* __restrict dst_min, uint8_t* __restrict dst_max,
+                             const uint8_t* __restrict r0, const uint8_t* __restrict r1, int n) noexcept {
+    int x = 0;
+#if defined(NEONQR_SIMD_AVX2)
+    for (; x + 32 <= n; x += 32) {
+        __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r0 + x));
+        __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(r1 + x));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_min + x), _mm256_min_epu8(a, b));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_max + x), _mm256_max_epu8(a, b));
+    }
+#elif defined(NEONQR_SIMD_NEON)
+    for (; x + 16 <= n; x += 16) {
+        uint8x16_t a = vld1q_u8(r0 + x);
+        uint8x16_t b = vld1q_u8(r1 + x);
+        vst1q_u8(dst_min + x, vminq_u8(a, b));
+        vst1q_u8(dst_max + x, vmaxq_u8(a, b));
+    }
+#elif defined(NEONQR_SIMD_WASM128)
+    for (; x + 16 <= n; x += 16) {
+        v128_t a = wasm_v128_load(r0 + x);
+        v128_t b = wasm_v128_load(r1 + x);
+        wasm_v128_store(dst_min + x, wasm_u8x16_min(a, b));
+        wasm_v128_store(dst_max + x, wasm_u8x16_max(a, b));
+    }
+#elif defined(NEONQR_SIMD_SSE)
+    for (; x + 16 <= n; x += 16) {
+        __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(r0 + x));
+        __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(r1 + x));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_min + x), _mm_min_epu8(a, b));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_max + x), _mm_max_epu8(a, b));
+    }
+#endif
+    for (; x < n; ++x) {
+        uint8_t a = r0[x], b = r1[x];
+        dst_min[x] = (a < b) ? a : b;
+        dst_max[x] = (a > b) ? a : b;
+    }
+}
+
+inline void simd_minmax_into(uint8_t* __restrict dst_min, uint8_t* __restrict dst_max,
+                             const uint8_t* __restrict src, int n) noexcept {
+    int x = 0;
+#if defined(NEONQR_SIMD_AVX2)
+    for (; x + 32 <= n; x += 32) {
+        __m256i s = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + x));
+        __m256i lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst_min + x));
+        __m256i hi = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst_max + x));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_min + x), _mm256_min_epu8(lo, s));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_max + x), _mm256_max_epu8(hi, s));
+    }
+#elif defined(NEONQR_SIMD_NEON)
+    for (; x + 16 <= n; x += 16) {
+        uint8x16_t s = vld1q_u8(src + x);
+        uint8x16_t lo = vld1q_u8(dst_min + x);
+        uint8x16_t hi = vld1q_u8(dst_max + x);
+        vst1q_u8(dst_min + x, vminq_u8(lo, s));
+        vst1q_u8(dst_max + x, vmaxq_u8(hi, s));
+    }
+#elif defined(NEONQR_SIMD_WASM128)
+    for (; x + 16 <= n; x += 16) {
+        v128_t s = wasm_v128_load(src + x);
+        v128_t lo = wasm_v128_load(dst_min + x);
+        v128_t hi = wasm_v128_load(dst_max + x);
+        wasm_v128_store(dst_min + x, wasm_u8x16_min(lo, s));
+        wasm_v128_store(dst_max + x, wasm_u8x16_max(hi, s));
+    }
+#elif defined(NEONQR_SIMD_SSE)
+    for (; x + 16 <= n; x += 16) {
+        __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + x));
+        __m128i lo = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst_min + x));
+        __m128i hi = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst_max + x));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_min + x), _mm_min_epu8(lo, s));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_max + x), _mm_max_epu8(hi, s));
+    }
+#endif
+    for (; x < n; ++x) {
+        uint8_t s = src[x];
+        if (s < dst_min[x]) dst_min[x] = s;
+        if (s > dst_max[x]) dst_max[x] = s;
+    }
+}
+
+}  // namespace
+
+void binarize_apply_thresh(const uint8_t* gray, int w, int h, int block_size,
+                           const uint8_t* thresh_grid, bool inverted, uint8_t* bin_out) {
+    if (!thresh_grid) {
+        std::memset(bin_out, 0, static_cast<size_t>(w) * h);
+        return;
+    }
     if (block_size < 2) block_size = 4;
     const int bw = (w + block_size - 1) / block_size;
     const int bh = (h + block_size - 1) / block_size;
-    scratch_min.resize(static_cast<size_t>(bw) * bh);
-    scratch_max.resize(static_cast<size_t>(bw) * bh);
 
-    // Pass 1: Compute per-block min and max (fast path for block_size == 8 with SIMD!)
-    if (block_size == 8) {
-        const int full_bw = w >> 3;
-        const int full_bh = h >> 3;
-        for (int by = 0; by < full_bh; ++by) {
-            const uint8_t* base = gray + static_cast<size_t>(by * 8) * w;
-            uint8_t* mn_row = scratch_min.data() + static_cast<size_t>(by) * bw;
-            uint8_t* mx_row = scratch_max.data() + static_cast<size_t>(by) * bw;
-            int bx = 0;
+    // Expand one block-row of thresholds into an L1-resident row buffer, then stream full rows linearly!
+    thread_local std::vector<uint8_t> row_thresh;
+    row_thresh.resize(static_cast<size_t>(w) + 32);
+    uint8_t* const rth = row_thresh.data();
+
+#if defined(NEONQR_SIMD_AVX2) || defined(NEONQR_SIMD_SSE)
+    constexpr uint8_t XOR_BIAS = 0x80;
+#else
+    constexpr uint8_t XOR_BIAS = 0x00;
+#endif
+
+    for (int by = 0; by < bh; ++by) {
+        const int y0 = by * block_size;
+        const int y1 = std::min(y0 + block_size, h);
+        const uint8_t* trow = thresh_grid + static_cast<size_t>(by) * bw;
+
+        if (block_size == 8) {
+            const int full_bw = w >> 3;
+            for (int bx = 0; bx < full_bw; ++bx) {
+                const uint64_t q = 0x0101010101010101ULL * static_cast<uint8_t>(trow[bx] ^ XOR_BIAS);
+                std::memcpy(rth + bx * 8, &q, 8);
+            }
+            const int rem_x = full_bw * 8;
+            if (rem_x < w) {
+                std::memset(rth + rem_x, static_cast<uint8_t>(trow[full_bw] ^ XOR_BIAS),
+                            static_cast<size_t>(w - rem_x));
+            }
+        } else if (block_size == 4) {
+            const int full_bw = w >> 2;
+            for (int bx = 0; bx < full_bw; ++bx) {
+                const uint32_t d = 0x01010101U * static_cast<uint8_t>(trow[bx] ^ XOR_BIAS);
+                std::memcpy(rth + bx * 4, &d, 4);
+            }
+            const int rem_x = full_bw * 4;
+            if (rem_x < w) {
+                std::memset(rth + rem_x, static_cast<uint8_t>(trow[full_bw] ^ XOR_BIAS),
+                            static_cast<size_t>(w - rem_x));
+            }
+        } else {
+            for (int bx = 0; bx < bw; ++bx) {
+                const int x0 = bx * block_size;
+                const int x1 = std::min(x0 + block_size, w);
+                std::memset(rth + x0, static_cast<uint8_t>(trow[bx] ^ XOR_BIAS),
+                            static_cast<size_t>(x1 - x0));
+            }
+        }
+
+        if (!inverted) {
+            for (int y = y0; y < y1; ++y) {
+                const uint8_t* __restrict grow = gray + static_cast<size_t>(y) * w;
+                uint8_t* __restrict brow = bin_out + static_cast<size_t>(y) * w;
+                int x = 0;
+#if defined(NEONQR_SIMD_AVX2)
+                const __m256i vx = _mm256_set1_epi8(static_cast<char>(0x80));
+                for (; x + 64 <= w; x += 64) {
+                    __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(grow + x));
+                    __m256i t0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rth + x));
+                    __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(grow + x + 32));
+                    __m256i t1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rth + x + 32));
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(brow + x),
+                                        _mm256_cmpgt_epi8(t0, _mm256_xor_si256(v0, vx)));
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(brow + x + 32),
+                                        _mm256_cmpgt_epi8(t1, _mm256_xor_si256(v1, vx)));
+                }
+                for (; x + 32 <= w; x += 32) {
+                    __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(grow + x));
+                    __m256i t = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rth + x));
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(brow + x),
+                                        _mm256_cmpgt_epi8(t, _mm256_xor_si256(v, vx)));
+                }
+#elif defined(NEONQR_SIMD_NEON)
+                for (; x + 16 <= w; x += 16) {
+                    vst1q_u8(brow + x, vcltq_u8(vld1q_u8(grow + x), vld1q_u8(rth + x)));
+                }
+#elif defined(NEONQR_SIMD_WASM128)
+                for (; x + 16 <= w; x += 16) {
+                    wasm_v128_store(brow + x, wasm_u8x16_lt(wasm_v128_load(grow + x), wasm_v128_load(rth + x)));
+                }
+#elif defined(NEONQR_SIMD_SSE)
+                const __m128i vx = _mm_set1_epi8(static_cast<char>(0x80));
+                for (; x + 16 <= w; x += 16) {
+                    __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(grow + x));
+                    __m128i t = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rth + x));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(brow + x),
+                                     _mm_cmpgt_epi8(t, _mm_xor_si128(v, vx)));
+                }
+#endif
+                for (; x < w; ++x) {
+                    brow[x] = (grow[x] < static_cast<uint8_t>(rth[x] ^ XOR_BIAS)) ? 255 : 0;
+                }
+            }
+        } else {
+            for (int y = y0; y < y1; ++y) {
+                const uint8_t* __restrict grow = gray + static_cast<size_t>(y) * w;
+                uint8_t* __restrict brow = bin_out + static_cast<size_t>(y) * w;
+                int x = 0;
+#if defined(NEONQR_SIMD_AVX2)
+                const __m256i vx = _mm256_set1_epi8(static_cast<char>(0x80));
+                for (; x + 64 <= w; x += 64) {
+                    __m256i v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(grow + x));
+                    __m256i t0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rth + x));
+                    __m256i v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(grow + x + 32));
+                    __m256i t1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rth + x + 32));
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(brow + x),
+                                        _mm256_cmpgt_epi8(_mm256_xor_si256(v0, vx), t0));
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(brow + x + 32),
+                                        _mm256_cmpgt_epi8(_mm256_xor_si256(v1, vx), t1));
+                }
+                for (; x + 32 <= w; x += 32) {
+                    __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(grow + x));
+                    __m256i t = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rth + x));
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(brow + x),
+                                        _mm256_cmpgt_epi8(_mm256_xor_si256(v, vx), t));
+                }
+#elif defined(NEONQR_SIMD_NEON)
+                for (; x + 16 <= w; x += 16) {
+                    vst1q_u8(brow + x, vcgtq_u8(vld1q_u8(grow + x), vld1q_u8(rth + x)));
+                }
+#elif defined(NEONQR_SIMD_WASM128)
+                for (; x + 16 <= w; x += 16) {
+                    wasm_v128_store(brow + x, wasm_u8x16_gt(wasm_v128_load(grow + x), wasm_v128_load(rth + x)));
+                }
+#elif defined(NEONQR_SIMD_SSE)
+                const __m128i vx = _mm_set1_epi8(static_cast<char>(0x80));
+                for (; x + 16 <= w; x += 16) {
+                    __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(grow + x));
+                    __m128i t = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rth + x));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(brow + x),
+                                     _mm_cmpgt_epi8(_mm_xor_si128(v, vx), t));
+                }
+#endif
+                for (; x < w; ++x) {
+                    brow[x] = (grow[x] > static_cast<uint8_t>(rth[x] ^ XOR_BIAS)) ? 255 : 0;
+                }
+            }
+        }
+    }
+}
+
+void binarize_block_minmax_cached(const uint8_t* gray, int w, int h, int block_size,
+                                  int min_contrast, bool inverted, uint8_t* bin_out,
+                                  std::vector<uint8_t>& scratch_min,
+                                  std::vector<uint8_t>& scratch_max,
+                                  std::vector<uint8_t>& thresh_out) {
+    if (block_size < 2) block_size = 4;
+    const int bw = (w + block_size - 1) / block_size;
+    const int bh = (h + block_size - 1) / block_size;
+    const size_t nb = static_cast<size_t>(bw) * bh;
+    scratch_min.resize(nb);
+    scratch_max.resize(nb);
+
+    // Pass 1: Single-load sequential-row SIMD vertical min/max into cmin[w]/cmax[w], then horizontal fold
+    thread_local std::vector<uint8_t> cmin, cmax;
+    cmin.resize(static_cast<size_t>(w));
+    cmax.resize(static_cast<size_t>(w));
+
+    for (int by = 0; by < bh; ++by) {
+        const int y0 = by * block_size;
+        const int y1 = std::min(y0 + block_size, h);
+        const uint8_t* r0 = gray + static_cast<size_t>(y0) * w;
+        if (y0 + 1 < y1) {
+            const uint8_t* r1 = gray + static_cast<size_t>(y0 + 1) * w;
+            simd_minmax_init(cmin.data(), cmax.data(), r0, r1, w);
+            for (int y = y0 + 2; y < y1; ++y) {
+                simd_minmax_into(cmin.data(), cmax.data(), gray + static_cast<size_t>(y) * w, w);
+            }
+        } else {
+            std::memcpy(cmin.data(), r0, static_cast<size_t>(w));
+            std::memcpy(cmax.data(), r0, static_cast<size_t>(w));
+        }
+
+        uint8_t* mn_row = scratch_min.data() + static_cast<size_t>(by) * bw;
+        uint8_t* mx_row = scratch_max.data() + static_cast<size_t>(by) * bw;
+        int bx = 0;
+
+        if (block_size == 8) {
+            const int full_bw = w >> 3;
 #if defined(NEONQR_SIMD_AVX2)
             for (; bx + 4 <= full_bw; bx += 4) {
-                const int x0 = bx * 8;
-                __m256i vmin = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(base + x0));
-                __m256i vmax = vmin;
-                for (int dy = 1; dy < 8; ++dy) {
-                    __m256i r = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(base + static_cast<size_t>(dy) * w + x0));
-                    vmin = _mm256_min_epu8(vmin, r);
-                    vmax = _mm256_max_epu8(vmax, r);
-                }
-                // Horizontal 8-byte reduction within each 64-bit lane
+                __m256i vmin = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cmin.data() + bx * 8));
+                __m256i vmax = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cmax.data() + bx * 8));
                 vmin = _mm256_min_epu8(vmin, _mm256_srli_epi64(vmin, 32));
                 vmin = _mm256_min_epu8(vmin, _mm256_srli_epi64(vmin, 16));
                 vmin = _mm256_min_epu8(vmin, _mm256_srli_epi64(vmin, 8));
@@ -202,41 +501,34 @@ void binarize_block_minmax(const uint8_t* gray, int w, int h, int block_size,
                 alignas(32) uint64_t tmn[4], tmx[4];
                 _mm256_store_si256(reinterpret_cast<__m256i*>(tmn), vmin);
                 _mm256_store_si256(reinterpret_cast<__m256i*>(tmx), vmax);
-                for (int k = 0; k < 4; ++k) {
-                    mn_row[bx + k] = static_cast<uint8_t>(tmn[k]);
-                    mx_row[bx + k] = static_cast<uint8_t>(tmx[k]);
-                }
+                mn_row[bx]     = static_cast<uint8_t>(tmn[0]);
+                mn_row[bx + 1] = static_cast<uint8_t>(tmn[1]);
+                mn_row[bx + 2] = static_cast<uint8_t>(tmn[2]);
+                mn_row[bx + 3] = static_cast<uint8_t>(tmn[3]);
+                mx_row[bx]     = static_cast<uint8_t>(tmx[0]);
+                mx_row[bx + 1] = static_cast<uint8_t>(tmx[1]);
+                mx_row[bx + 2] = static_cast<uint8_t>(tmx[2]);
+                mx_row[bx + 3] = static_cast<uint8_t>(tmx[3]);
             }
 #elif defined(NEONQR_SIMD_NEON)
-            for (; bx < full_bw; ++bx) {
-                const int x0 = bx * 8;
-                uint8x8_t vmin = vld1_u8(base + x0);
-                uint8x8_t vmax = vmin;
-                for (int dy = 1; dy < 8; ++dy) {
-                    uint8x8_t r = vld1_u8(base + static_cast<size_t>(dy) * w + x0);
-                    vmin = vmin_u8(vmin, r);
-                    vmax = vmax_u8(vmax, r);
-                }
-                vmin = vpmin_u8(vmin, vmin);
-                vmin = vpmin_u8(vmin, vmin);
-                vmin = vpmin_u8(vmin, vmin);
-                vmax = vpmax_u8(vmax, vmax);
-                vmax = vpmax_u8(vmax, vmax);
-                vmax = vpmax_u8(vmax, vmax);
-                mn_row[bx] = vget_lane_u8(vmin, 0);
-                mx_row[bx] = vget_lane_u8(vmax, 0);
+            for (; bx + 2 <= full_bw; bx += 2) {
+                uint8x16_t vmin = vld1q_u8(cmin.data() + bx * 8);
+                uint8x16_t vmax = vld1q_u8(cmax.data() + bx * 8);
+                uint8x8_t lo_mn = vpmin_u8(vget_low_u8(vmin), vget_high_u8(vmin));
+                lo_mn = vpmin_u8(lo_mn, lo_mn);
+                lo_mn = vpmin_u8(lo_mn, lo_mn);
+                uint8x8_t lo_mx = vpmax_u8(vget_low_u8(vmax), vget_high_u8(vmax));
+                lo_mx = vpmax_u8(lo_mx, lo_mx);
+                lo_mx = vpmax_u8(lo_mx, lo_mx);
+                mn_row[bx]     = vget_lane_u8(lo_mn, 0);
+                mn_row[bx + 1] = vget_lane_u8(lo_mn, 1);
+                mx_row[bx]     = vget_lane_u8(lo_mx, 0);
+                mx_row[bx + 1] = vget_lane_u8(lo_mx, 1);
             }
 #elif defined(NEONQR_SIMD_WASM128)
             for (; bx + 2 <= full_bw; bx += 2) {
-                const int x0 = bx * 8;
-                v128_t vmin = wasm_v128_load(base + x0);
-                v128_t vmax = vmin;
-                for (int dy = 1; dy < 8; ++dy) {
-                    v128_t r = wasm_v128_load(base + static_cast<size_t>(dy) * w + x0);
-                    vmin = wasm_u8x16_min(vmin, r);
-                    vmax = wasm_u8x16_max(vmax, r);
-                }
-                // Horizontal 8-byte reduction within each 64-bit half
+                v128_t vmin = wasm_v128_load(cmin.data() + bx * 8);
+                v128_t vmax = wasm_v128_load(cmax.data() + bx * 8);
                 vmin = wasm_u8x16_min(vmin, wasm_u64x2_shr(vmin, 32));
                 vmin = wasm_u8x16_min(vmin, wasm_u64x2_shr(vmin, 16));
                 vmin = wasm_u8x16_min(vmin, wasm_u64x2_shr(vmin, 8));
@@ -249,152 +541,194 @@ void binarize_block_minmax(const uint8_t* gray, int w, int h, int block_size,
                 mx_row[bx + 1] = static_cast<uint8_t>(wasm_u8x16_extract_lane(vmax, 8));
             }
 #endif
-            for (; bx < bw; ++bx) {
-                const int x0 = bx * 8;
-                const int x1 = std::min(x0 + 8, w);
-                uint8_t lo = 255, hi = 0;
-                for (int dy = 0; dy < 8; ++dy) {
-                    const uint8_t* r = base + static_cast<size_t>(dy) * w;
-                    for (int x = x0; x < x1; ++x) {
-                        if (r[x] < lo) lo = r[x];
-                        if (r[x] > hi) hi = r[x];
-                    }
-                }
-                mn_row[bx] = lo;
-                mx_row[bx] = hi;
-            }
-        }
-        // Bottom partial row if h not divisible by 8
-        for (int by = full_bh; by < bh; ++by) {
-            const int y0 = by * 8;
-            const int y1 = std::min(y0 + 8, h);
-            for (int bx = 0; bx < bw; ++bx) {
-                const int x0 = bx * 8;
-                const int x1 = std::min(x0 + 8, w);
-                uint8_t lo = 255, hi = 0;
-                for (int y = y0; y < y1; ++y) {
-                    const uint8_t* r = gray + static_cast<size_t>(y) * w;
-                    for (int x = x0; x < x1; ++x) {
-                        if (r[x] < lo) lo = r[x];
-                        if (r[x] > hi) hi = r[x];
-                    }
-                }
-                scratch_min[static_cast<size_t>(by) * bw + bx] = lo;
-                scratch_max[static_cast<size_t>(by) * bw + bx] = hi;
-            }
-        }
-    } else {
-        for (int by = 0; by < bh; ++by) {
-            const int y0 = by * block_size;
-            const int y1 = std::min(y0 + block_size, h);
-            for (int bx = 0; bx < bw; ++bx) {
-                const int x0 = bx * block_size;
-                const int x1 = std::min(x0 + block_size, w);
-                uint8_t lo = 255;
-                uint8_t hi = 0;
-                for (int y = y0; y < y1; ++y) {
-                    const uint8_t* row = gray + static_cast<size_t>(y) * w;
-                    for (int x = x0; x < x1; ++x) {
-                        uint8_t v = row[x];
-                        if (v < lo) lo = v;
-                        if (v > hi) hi = v;
-                    }
-                }
-                scratch_min[static_cast<size_t>(by) * bw + bx] = lo;
-                scratch_max[static_cast<size_t>(by) * bw + bx] = hi;
-            }
-        }
-    }
-
-    // Pass 2: Smooth 3x3 block neighborhood min/max midpoint and threshold
-    for (int by = 0; by < bh; ++by) {
-        const int by0 = std::max(0, by - 1);
-        const int by1 = std::min(bh - 1, by + 1);
-        const int y0 = by * block_size;
-        const int y1 = std::min(y0 + block_size, h);
-
-        for (int bx = 0; bx < bw; ++bx) {
-            const int bx0 = std::max(0, bx - 1);
-            const int bx1 = std::min(bw - 1, bx + 1);
-            uint8_t nlo = 255;
-            uint8_t nhi = 0;
-            for (int ny = by0; ny <= by1; ++ny) {
-                const size_t roff = static_cast<size_t>(ny) * bw;
-                for (int nx = bx0; nx <= bx1; ++nx) {
-                    uint8_t lo = scratch_min[roff + nx];
-                    uint8_t hi = scratch_max[roff + nx];
-                    if (lo < nlo) nlo = lo;
-                    if (hi > nhi) nhi = hi;
-                }
-            }
-
-            const int x0 = bx * block_size;
-            const int x1 = std::min(x0 + block_size, w);
-            const int delta = static_cast<int>(nhi) - static_cast<int>(nlo);
-
-            if (delta < min_contrast) {
-                const int by0w = std::max(0, by - 2);
-                const int by1w = std::min(bh - 1, by + 2);
-                const int bx0w = std::max(0, bx - 2);
-                const int bx1w = std::min(bw - 1, bx + 2);
-                for (int ny = by0w; ny <= by1w; ++ny) {
-                    const size_t roff = static_cast<size_t>(ny) * bw;
-                    for (int nx = bx0w; nx <= bx1w; ++nx) {
-                        if (scratch_min[roff + nx] < nlo) nlo = scratch_min[roff + nx];
-                        if (scratch_max[roff + nx] > nhi) nhi = scratch_max[roff + nx];
-                    }
-                }
-            }
-
-            const int delta2 = static_cast<int>(nhi) - static_cast<int>(nlo);
-            if (delta2 < min_contrast) {
-                uint8_t fill = (!inverted) ? ((nhi < 64) ? 255 : 0) : ((nlo > 192) ? 255 : 0);
-                for (int y = y0; y < y1; ++y) {
-                    std::memset(bin_out + static_cast<size_t>(y) * w + x0, fill,
-                                static_cast<size_t>(x1 - x0));
-                }
-                continue;
-            }
-
-            uint8_t thresh = static_cast<uint8_t>((static_cast<int>(nlo) + static_cast<int>(nhi)) >> 1);
+        } else if (block_size == 4) {
+            const int full_bw = w >> 2;
 #if defined(NEONQR_SIMD_AVX2)
-            if (x1 - x0 == 8) {
-                const __m128i vt = _mm_set1_epi8(static_cast<char>(thresh ^ 0x80));
-                const __m128i vx = _mm_set1_epi8(static_cast<char>(0x80));
-                for (int y = y0; y < y1; ++y) {
-                    __m128i v = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gray + static_cast<size_t>(y) * w + x0));
-                    __m128i vs = _mm_xor_si128(v, vx);
-                    __m128i cmp = !inverted ? _mm_cmpgt_epi8(vt, vs) : _mm_cmpgt_epi8(vs, vt);
-                    _mm_storel_epi64(reinterpret_cast<__m128i*>(bin_out + static_cast<size_t>(y) * w + x0), cmp);
+            for (; bx + 8 <= full_bw; bx += 8) {
+                __m256i vmin = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cmin.data() + bx * 4));
+                __m256i vmax = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cmax.data() + bx * 4));
+                vmin = _mm256_min_epu8(vmin, _mm256_srli_epi32(vmin, 16));
+                vmin = _mm256_min_epu8(vmin, _mm256_srli_epi32(vmin, 8));
+                vmax = _mm256_max_epu8(vmax, _mm256_srli_epi32(vmax, 16));
+                vmax = _mm256_max_epu8(vmax, _mm256_srli_epi32(vmax, 8));
+                alignas(32) uint32_t tmn[8], tmx[8];
+                _mm256_store_si256(reinterpret_cast<__m256i*>(tmn), vmin);
+                _mm256_store_si256(reinterpret_cast<__m256i*>(tmx), vmax);
+                for (int k = 0; k < 8; ++k) {
+                    mn_row[bx + k] = static_cast<uint8_t>(tmn[k]);
+                    mx_row[bx + k] = static_cast<uint8_t>(tmx[k]);
                 }
-                continue;
-            }
-#elif defined(NEONQR_SIMD_NEON)
-            if (x1 - x0 == 8) {
-                const uint8x8_t vt = vdup_n_u8(thresh);
-                for (int y = y0; y < y1; ++y) {
-                    uint8x8_t v = vld1_u8(gray + static_cast<size_t>(y) * w + x0);
-                    uint8x8_t cmp = !inverted ? vclt_u8(v, vt) : vcgt_u8(v, vt);
-                    vst1_u8(bin_out + static_cast<size_t>(y) * w + x0, cmp);
-                }
-                continue;
             }
 #endif
-            if (!inverted) {
-                for (int y = y0; y < y1; ++y) {
-                    const uint8_t* grow = gray + static_cast<size_t>(y) * w;
-                    uint8_t* brow = bin_out + static_cast<size_t>(y) * w;
-                    for (int x = x0; x < x1; ++x) brow[x] = (grow[x] < thresh) ? 255 : 0;
-                }
+        }
+        for (; bx < bw; ++bx) {
+            const int x0 = bx * block_size;
+            const int x1 = std::min(x0 + block_size, w);
+            uint8_t lo = 255, hi = 0;
+            for (int x = x0; x < x1; ++x) {
+                if (cmin[x] < lo) lo = cmin[x];
+                if (cmax[x] > hi) hi = cmax[x];
+            }
+            mn_row[bx] = lo;
+            mx_row[bx] = hi;
+        }
+    }
+
+    // Pass 2: Separable horizontal + vertical 3x3 (r=1) and 5x5 (r=2) neighborhood min/max
+    // + block-range edge evidence + 2-pass low-contrast threshold propagation!
+    thread_local std::vector<uint8_t> h1min, h1max, h2min, h2max, pmin, pmax, rng, hr, edge;
+    thread_local std::vector<uint8_t> v1min, v1max, v2min, v2max;
+    thread_local std::vector<int16_t> thr16;
+
+    h1min.resize(nb);
+    h1max.resize(nb);
+    h2min.resize(nb);
+    h2max.resize(nb);
+    rng.resize(nb);
+    hr.resize(nb);
+    edge.resize(nb);
+    pmin.resize(static_cast<size_t>(bw) + 4);
+    pmax.resize(static_cast<size_t>(bw) + 4);
+    v1min.resize(static_cast<size_t>(bw));
+    v1max.resize(static_cast<size_t>(bw));
+    v2min.resize(static_cast<size_t>(bw));
+    v2max.resize(static_cast<size_t>(bw));
+    thr16.assign(nb, -1);
+
+    for (size_t i = 0; i < nb; ++i) {
+        rng[i] = static_cast<uint8_t>(scratch_max[i] - scratch_min[i]);
+    }
+
+    for (int by = 0; by < bh; ++by) {
+        const size_t off = static_cast<size_t>(by) * bw;
+        pmin[0] = pmin[1] = 255;
+        pmin[bw + 2] = pmin[bw + 3] = 255;
+        std::memcpy(pmin.data() + 2, scratch_min.data() + off, static_cast<size_t>(bw));
+
+        pmax[0] = pmax[1] = 0;
+        pmax[bw + 2] = pmax[bw + 3] = 0;
+        std::memcpy(pmax.data() + 2, scratch_max.data() + off, static_cast<size_t>(bw));
+
+        uint8_t* o1mn = h1min.data() + off;
+        uint8_t* o1mx = h1max.data() + off;
+        std::memcpy(o1mn, pmin.data() + 1, static_cast<size_t>(bw));
+        simd_min_into(o1mn, pmin.data() + 2, bw);
+        simd_min_into(o1mn, pmin.data() + 3, bw);
+        std::memcpy(o1mx, pmax.data() + 1, static_cast<size_t>(bw));
+        simd_max_into(o1mx, pmax.data() + 2, bw);
+        simd_max_into(o1mx, pmax.data() + 3, bw);
+
+        uint8_t* o2mn = h2min.data() + off;
+        uint8_t* o2mx = h2max.data() + off;
+        std::memcpy(o2mn, o1mn, static_cast<size_t>(bw));
+        simd_min_into(o2mn, pmin.data(), bw);
+        simd_min_into(o2mn, pmin.data() + 4, bw);
+        std::memcpy(o2mx, o1mx, static_cast<size_t>(bw));
+        simd_max_into(o2mx, pmax.data(), bw);
+        simd_max_into(o2mx, pmax.data() + 4, bw);
+
+        // Horizontal max of per-block range (radius 2)
+        pmax[0] = pmax[1] = 0;
+        pmax[bw + 2] = pmax[bw + 3] = 0;
+        std::memcpy(pmax.data() + 2, rng.data() + off, static_cast<size_t>(bw));
+        uint8_t* ohr = hr.data() + off;
+        std::memcpy(ohr, pmax.data(), static_cast<size_t>(bw));
+        for (int k = 1; k <= 4; ++k) simd_max_into(ohr, pmax.data() + k, bw);
+    }
+
+    bool any_valid = false;
+    bool any_invalid = false;
+    const int pref_min_c = std::max(min_contrast, 20);
+
+    for (int by = 0; by < bh; ++by) {
+        std::fill(v1min.begin(), v1min.end(), 255);
+        std::fill(v1max.begin(), v1max.end(), 0);
+        for (int ny = std::max(0, by - 1); ny <= std::min(bh - 1, by + 1); ++ny) {
+            simd_min_into(v1min.data(), h1min.data() + static_cast<size_t>(ny) * bw, bw);
+            simd_max_into(v1max.data(), h1max.data() + static_cast<size_t>(ny) * bw, bw);
+        }
+
+        std::fill(v2min.begin(), v2min.end(), 255);
+        std::fill(v2max.begin(), v2max.end(), 0);
+        uint8_t* ed_row = edge.data() + static_cast<size_t>(by) * bw;
+        std::memset(ed_row, 0, static_cast<size_t>(bw));
+        for (int ny = std::max(0, by - 2); ny <= std::min(bh - 1, by + 2); ++ny) {
+            simd_min_into(v2min.data(), h2min.data() + static_cast<size_t>(ny) * bw, bw);
+            simd_max_into(v2max.data(), h2max.data() + static_cast<size_t>(ny) * bw, bw);
+            simd_max_into(ed_row, hr.data() + static_cast<size_t>(ny) * bw, bw);
+        }
+
+        int16_t* t_row = thr16.data() + static_cast<size_t>(by) * bw;
+        for (int bx = 0; bx < bw; ++bx) {
+            int mn = v2min[bx], mx = v2max[bx];
+            const int c1 = static_cast<int>(v1max[bx]) - static_cast<int>(v1min[bx]);
+            const int c2 = mx - mn;
+            // Prefer tighter 3x3 window when it has strong contrast (immune to nearby shadows/glare)
+            if (c1 >= pref_min_c && c1 * 20 >= c2 * 7) {
+                mn = v1min[bx];
+                mx = v1max[bx];
+            }
+            if (mx - mn >= min_contrast && ed_row[bx] >= std::max(3, min_contrast - 2)) {
+                t_row[bx] = static_cast<int16_t>((mn + mx + 1) >> 1);
+                any_valid = true;
             } else {
-                for (int y = y0; y < y1; ++y) {
-                    const uint8_t* grow = gray + static_cast<size_t>(y) * w;
-                    uint8_t* brow = bin_out + static_cast<size_t>(y) * w;
-                    for (int x = x0; x < x1; ++x) brow[x] = (grow[x] > thresh) ? 255 : 0;
+                any_invalid = true;
+            }
+        }
+    }
+
+    if (!any_valid) {
+        thresh_out.clear();
+        std::memset(bin_out, 0, static_cast<size_t>(w) * h);
+        return;
+    }
+
+    if (any_invalid) {
+        thread_local std::vector<uint8_t> is_src;
+        is_src.resize(nb);
+        for (size_t i = 0; i < nb; ++i) is_src[i] = (thr16[i] >= 0) ? 1 : 0;
+        for (int pass = 0; pass < 2; ++pass) {
+            const bool fwd = (pass == 0);
+            for (int yy = 0; yy < bh; ++yy) {
+                const int by = fwd ? yy : (bh - 1 - yy);
+                for (int xx = 0; xx < bw; ++xx) {
+                    const int bx = fwd ? xx : (bw - 1 - xx);
+                    const size_t idx = static_cast<size_t>(by) * bw + bx;
+                    if (is_src[idx]) continue;
+                    const int nx = fwd ? (bx - 1) : (bx + 1);
+                    const int ny = fwd ? (by - 1) : (by + 1);
+                    int sum = 0, cnt = 0;
+                    if (nx >= 0 && nx < bw && thr16[static_cast<size_t>(by) * bw + nx] >= 0) {
+                        sum += thr16[static_cast<size_t>(by) * bw + nx];
+                        ++cnt;
+                    }
+                    if (ny >= 0 && ny < bh && thr16[static_cast<size_t>(ny) * bw + bx] >= 0) {
+                        sum += thr16[static_cast<size_t>(ny) * bw + bx];
+                        ++cnt;
+                    }
+                    if (cnt > 0) {
+                        int v = (sum + (cnt >> 1)) / cnt;
+                        thr16[idx] = static_cast<int16_t>((thr16[idx] >= 0 && pass == 1) ? ((thr16[idx] + v + 1) >> 1) : v);
+                    }
                 }
             }
         }
     }
+
+    thresh_out.resize(nb);
+    for (size_t i = 0; i < nb; ++i) {
+        thresh_out[i] = static_cast<uint8_t>(std::clamp<int>(thr16[i], 1, 254));
+    }
+    binarize_apply_thresh(gray, w, h, block_size, thresh_out.data(), inverted, bin_out);
+}
+
+void binarize_block_minmax(const uint8_t* gray, int w, int h, int block_size,
+                           int min_contrast, bool inverted, uint8_t* bin_out,
+                           std::vector<uint8_t>& scratch_min,
+                           std::vector<uint8_t>& scratch_max) {
+    thread_local std::vector<uint8_t> tmp_thresh;
+    binarize_block_minmax_cached(gray, w, h, block_size, min_contrast, inverted, bin_out,
+                                 scratch_min, scratch_max, tmp_thresh);
 }
 
 void binarize_adaptive_mean(const uint8_t* gray, const int32_t* integral, int w, int h,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -312,6 +313,18 @@ inline void build_function_map(int version, std::vector<uint8_t>& fmap) {
             }
         }
     }
+}
+
+// O(1) thread-safe cached functional map for versions 1..40 (zero per-call heap allocations).
+inline const std::vector<uint8_t>& get_function_map(int version) {
+    static const std::array<std::vector<uint8_t>, 40> cache = []() {
+        std::array<std::vector<uint8_t>, 40> arr;
+        for (int v = 1; v <= 40; ++v) {
+            build_function_map(v, arr[static_cast<size_t>(v - 1)]);
+        }
+        return arr;
+    }();
+    return cache[static_cast<size_t>(std::clamp(version, 1, 40) - 1)];
 }
 
 // Compile-time consistency verification of RS_SPECS against ISO/IEC 18004 capacity formula.

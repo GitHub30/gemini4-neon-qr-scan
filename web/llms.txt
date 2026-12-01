@@ -1,11 +1,12 @@
 # NeonQR — Ultra-Fast WebAssembly Camera QR Code Scanner
 
-> In-browser, 100% offline fullscreen PWA QR code scanner powered by libneonqr compiled to WebAssembly SIMD128 (241 KB) with Multi-Frame Temporal Fusion and optional WebGPU preprocessing.
+> In-browser, 100% offline fullscreen PWA QR code scanner powered by libneonqr v2 compiled to WebAssembly SIMD128 (332 KB) with Multi-Frame Temporal Fusion and optional WebGPU preprocessing.
 
 ## Key Capabilities
 - **100% On-Device Privacy**: Camera frames and uploaded images never leave the browser; zero tracking, zero analytics, strict CSP (no unsafe-inline).
-- **Microscopic & Extreme Blur Recovery**: Decodes microscopic QR codes down to 1.00–1.25 px/module, optical Gaussian defocus blur up to sigma = 1.05 modules, directional motion blur up to 2.7 modules, heavy AWGN (sigma = 65), and 16% salt-and-pepper noise.
-- **Multi-Frame Temporal Fusion**: Accumulates soft log-likelihood ratios (LLRs), stitches Reed-Solomon blocks across frames, and performs 2x Drizzle Shift-and-Add super-resolution for sub-Nyquist (1.05 px/module) and extreme noise bursts.
+- **Ultra-Fast & Ultra-Robust v2 Engine**: Clean VGA 0.32–0.34 ms (2,976–3,096 FPS) on native AVX2; 97.4% accuracy at 1.66 ms mean (0 false decodes) across 14 QR categories vs opus55-qr-scan (90.4% at 2.24 ms).
+- **Microscopic & Extreme Blur Recovery**: Decodes microscopic QR codes down to 1.00 px/module (93.3%) and 1.25 px/module (100%), optical Gaussian defocus blur up to sigma = 1.05 modules (80%), directional motion blur up to 2.7 modules (80%), heavy AWGN (sigma = 65, 0.57 ms), and 16% salt-and-pepper noise (100%).
+- **Multi-Frame Temporal Fusion**: Accumulates soft log-likelihood ratios (LLRs), stitches Reed-Solomon blocks across frames, and performs 2x Drizzle Shift-and-Add super-resolution for sub-Nyquist (1.05 px/module, 100% in 3.8–8.5 ms) and extreme noise bursts.
 - **Security Hardening**: Strict `http:`/`https:` link allowlist, blocks `javascript:`/`data:`/USSD dialer codes (`*`/`#`), strips and flags Unicode Bidirectional override spoofing (U+202E), and keeps sensitive Wi-Fi/2FA payloads in RAM only.
 
 ## Localized Web App URLs

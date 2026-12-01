@@ -41,10 +41,13 @@ float eval_finder_ring_score(const uint8_t* gray, int w, int h,
 // Subpixel center refinement for a finder candidate directly in grayscale.
 void refine_finder_subpixel(const uint8_t* gray, int w, int h, FinderCandidate& fc) noexcept;
 
-// Tier A: Ultra-fast binary run-length 1:1:3:1:1 finder detector.
+// Tier A: Ultra-fast SIMD binary run-length 1:1:3:1:1 finder detector.
+// If weak_seeds_out is non-null, captures sub-2.6px partial 1:1:3:1:1 seeds for ROI super-resolution.
 std::vector<FinderCandidate> detect_finders_binary(
     const uint8_t* bin, const uint8_t* gray, int w, int h,
-    int row_step, bool relaxed_tiny, bool inverted);
+    int row_step, bool relaxed_tiny, bool inverted,
+    std::vector<FinderCandidate>* weak_seeds_out = nullptr,
+    bool invert_bin = false);
 
 // Tier B: Continuous grayscale extrema + half-height edge-crossing 1:1:3:1:1 finder detector.
 // Binarization-free: excels on tiny (1.2-2.5 px/mod), heavily blurred, and low-contrast QR codes.
@@ -55,7 +58,8 @@ std::vector<FinderCandidate> detect_finders_grayscale_extrema(
 // Tier C: Multi-scale O(1) integral-image concentric box-ring matched filter.
 // Massive 2D noise averaging: excels on extreme AWGN, salt-and-pepper, and severe blur.
 std::vector<FinderCandidate> detect_finders_integral_ring(
-    const uint8_t* gray, const int32_t* integral, int w, int h, bool try_inverted);
+    const uint8_t* gray, const int32_t* integral, int w, int h,
+    bool try_inverted, bool relaxed_ring = false);
 
 // Tier D: Multi-scale O(1) integral-image dark-core blob detector for extreme defocus blur
 // (sigma >= 0.90 modules, where the quiet zone swallows the outer dark ring of finder patterns).
@@ -63,6 +67,6 @@ std::vector<FinderCandidate> detect_finders_blur_blobs(
     const uint8_t* gray, const int32_t* integral, int w, int h, bool try_inverted);
 
 // Merge and cluster finder candidates from multiple detectors.
-void cluster_and_sort_finders(std::vector<FinderCandidate>& candidates, int max_keep = 48);
+void cluster_and_sort_finders(std::vector<FinderCandidate>& candidates, int max_keep = 72);
 
 }  // namespace neonqr::detail
