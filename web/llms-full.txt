@@ -1,0 +1,20 @@
+# NeonQR & libneonqr — Full Technical Specification
+
+Canonical Web App: https://github30.github.io/gemini4-neon-qr-scan/
+Source Repository: https://github.com/GitHub30/gemini4-neon-qr-scan
+License / Privacy: Zero telemetry, 100% client-side execution inside Web Worker.
+
+## Architecture Overview
+1. **SIMD Core (`src/simd_ops.cpp`)**: Hand-written intrinsics for ARM NEON, x86 AVX2, and WebAssembly SIMD128 (`<wasm_simd128.h>`), including 8x8 block min/max binarization, 19-operation sorting-network 3x3 median filter, separable 3x3/5x5 Gaussian & unsharp mask, integral images, and 2x super-resolution.
+2. **4-Tier Subpixel Finder Detector (`src/finder_detector.cpp`)**: Fast 8-byte skipping binary RLE, binarization-free continuous grayscale extrema with half-height subpixel crossings, O(1) integral-image concentric ring filter, and O(1) dark-core blur blob detection for sigma >= 0.90 module optical defocus.
+3. **Photometric 8-DOF Homography (`src/geometry.cpp`)**: Rotation-angle module width compensation, QR-axis-aligned alignment search, high-gradient finder edge constraints (locking Version 1 perspective), and blur-matched functional templates preventing quiet-zone inward drift.
+4. **2D Optical Deconvolution (`src/equalizer.cpp`)**: 3x3/5x5 and 0.5-module oversampled Ridge-MMSE equalizers, 5x5 anisotropic Binary MAP (FISTA + ICM) for motion blur up to 3.5 modules, and separable 2x-oversampled erf-Gaussian Binary MAP (FISTA + 1-bit/2-bit pair-swap ICM) with exact R^2 fit gating.
+5. **Soft-Decision Reed-Solomon (`src/rs_decoder.hpp`)**: GF(2^8) Berlekamp-Massey with erasures (2e + s <= n_ec), Forney GMD erasure scheduling, Chase-II bit-flipping, 30-bit soft BCH(15,5) format recovery, strict syndrome re-verification, and ISO/IEC 18004 padding checks achieving 0 false decodes across all benchmark suites.
+6. **Multi-Frame Temporal Fusion (`src/multiframe_scanner.cpp`)**: Canonical grid SNR^2-weighted LLR accumulation, cross-frame RS block stitching, and coarse-to-fine SIMD subpixel registration + 2x Drizzle Shift-and-Add super-resolution.
+7. **Browser Acceleration (`web/js/scanner-worker.js`, `web/js/webgpu-preproc.js`)**: Lazy-loaded 241 KB `neonqr-simd.wasm` (with automatic `neonqr-scalar.wasm` fallback) plus optional WebGPU WGSL compute shader RGBA32-to-Gray8 preprocessing.
+
+## Verified Benchmark Summary (X86_AVX2, 0 False Decodes)
+- **Clean VGA (640x480)**: 0.97–1.00 ms median (1,000+ FPS) vs ZXing-C++ 2.2.1 (1.25–1.44 ms) and ZBar 0.23.93 (7.69 ms).
+- **Single-Frame Stress Suite (200 cases, 10 categories)**: libneonqr Robust 91.0% / Balanced 90.0% vs ZXing-C++ 40.0% vs ZBar 28.0%.
+- **Multi-Frame Suite (24 extreme cases)**: libneonqr MultiFrame 100.0% (sigma=75–99 AWGN and 1.05–1.25 px/mod sub-Nyquist + blur + noise) vs ZXing-C++ Best-of-10 0.0% vs ZBar Best-of-10 0.0%.
+- **ISO/IEC 18004 Compliance**: 160/160 configurations (Versions 1–40 x L/M/Q/H) verified against libqrencode; Numeric, Alphanumeric, Byte (UTF-8), Kanji, ECI, and batch multi-QR supported.

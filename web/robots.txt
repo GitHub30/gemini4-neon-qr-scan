@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://github30.github.io/gemini4-neon-qr-scan/sitemap.xml

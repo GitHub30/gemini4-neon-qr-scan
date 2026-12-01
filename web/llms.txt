@@ -1,0 +1,20 @@
+# NeonQR — Ultra-Fast WebAssembly Camera QR Code Scanner
+
+> In-browser, 100% offline fullscreen PWA QR code scanner powered by libneonqr compiled to WebAssembly SIMD128 (241 KB) with Multi-Frame Temporal Fusion and optional WebGPU preprocessing.
+
+## Key Capabilities
+- **100% On-Device Privacy**: Camera frames and uploaded images never leave the browser; zero tracking, zero analytics, strict CSP (no unsafe-inline).
+- **Microscopic & Extreme Blur Recovery**: Decodes microscopic QR codes down to 1.00–1.25 px/module, optical Gaussian defocus blur up to sigma = 1.05 modules, directional motion blur up to 2.7 modules, heavy AWGN (sigma = 65), and 16% salt-and-pepper noise.
+- **Multi-Frame Temporal Fusion**: Accumulates soft log-likelihood ratios (LLRs), stitches Reed-Solomon blocks across frames, and performs 2x Drizzle Shift-and-Add super-resolution for sub-Nyquist (1.05 px/module) and extreme noise bursts.
+- **Security Hardening**: Strict `http:`/`https:` link allowlist, blocks `javascript:`/`data:`/USSD dialer codes (`*`/`#`), strips and flags Unicode Bidirectional override spoofing (U+202E), and keeps sensitive Wi-Fi/2FA payloads in RAM only.
+
+## Localized Web App URLs
+- [Japanese (日本語)](https://github30.github.io/gemini4-neon-qr-scan/)
+- [English](https://github30.github.io/gemini4-neon-qr-scan/en/)
+- [Simplified Chinese (中文)](https://github30.github.io/gemini4-neon-qr-scan/zh/)
+- [Korean (한국어)](https://github30.github.io/gemini4-neon-qr-scan/ko/)
+- [Vietnamese (Tiếng Việt)](https://github30.github.io/gemini4-neon-qr-scan/vi/)
+
+## Technical Documentation & Source
+- [Full Technical Reference (llms-full.txt)](https://github30.github.io/gemini4-neon-qr-scan/llms-full.txt)
+- [GitHub Repository (libneonqr C++20 / C / Python / Wasm)](https://github.com/GitHub30/gemini4-neon-qr-scan)

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-root="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; worker-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>NeonQR — Ultra-Fast Microscopic &amp; Blur-Robust WebAssembly QR Scanner</title>
+  <meta name="description" content="Free offline fullscreen PWA QR code camera scanner powered by WebAssembly SIMD128 and Multi-Frame Super-Resolution. Decodes microscopic (1.0px), blurred, and noisy QR codes 100% locally.">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+  <meta name="theme-color" content="#f6f8fa">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NeonQR">
+  <link rel="canonical" href="https://github30.github.io/gemini4-neon-qr-scan/en/">
+  <link rel="alternate" hreflang="ja" href="https://github30.github.io/gemini4-neon-qr-scan/">
+  <link rel="alternate" hreflang="en" href="https://github30.github.io/gemini4-neon-qr-scan/en/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://github30.github.io/gemini4-neon-qr-scan/zh/">
+  <link rel="alternate" hreflang="ko" href="https://github30.github.io/gemini4-neon-qr-scan/ko/">
+  <link rel="alternate" hreflang="vi" href="https://github30.github.io/gemini4-neon-qr-scan/vi/">
+  <link rel="alternate" hreflang="x-default" href="https://github30.github.io/gemini4-neon-qr-scan/">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NeonQR">
+  <meta property="og:title" content="NeonQR — Ultra-Fast Microscopic &amp; Blur-Robust WebAssembly QR Scanner">
+  <meta property="og:description" content="Free offline fullscreen PWA QR code camera scanner powered by WebAssembly SIMD128 and Multi-Frame Super-Resolution. Decodes microscopic (1.0px), blurred, and noisy QR codes 100% locally.">
+  <meta property="og:url" content="https://github30.github.io/gemini4-neon-qr-scan/en/">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="ja_JP">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="ko_KR">
+  <meta property="og:locale:alternate" content="vi_VN">
+  <meta property="og:image" content="https://github30.github.io/gemini4-neon-qr-scan/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NeonQR — Ultra-Fast WebAssembly SIMD128 In-Browser Camera QR Code Scanner">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="NeonQR — Ultra-Fast Microscopic &amp; Blur-Robust WebAssembly QR Scanner">
+  <meta name="twitter:description" content="Free offline fullscreen PWA QR code camera scanner powered by WebAssembly SIMD128 and Multi-Frame Super-Resolution. Decodes microscopic (1.0px), blurred, and noisy QR codes 100% locally.">
+  <meta name="twitter:image" content="https://github30.github.io/gemini4-neon-qr-scan/assets/og-image.png">
+  <meta name="twitter:image:alt" content="NeonQR — Ultra-Fast WebAssembly SIMD128 In-Browser Camera QR Code Scanner">
+  <script src="../js/theme-init.js"></script>
+  <link rel="stylesheet" href="../styles.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://github30.github.io/gemini4-neon-qr-scan/en/#app","name":"NeonQR","alternateName":"libneonqr WebAssembly QR Code Scanner","url":"https://github30.github.io/gemini4-neon-qr-scan/en/","inLanguage":"en","description":"Free offline fullscreen PWA QR code camera scanner powered by WebAssembly SIMD128 and Multi-Frame Super-Resolution. Decodes microscopic (1.0px), blurred, and noisy QR codes 100% locally.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (iOS, Android, Windows, macOS, Linux)","browserRequirements":"Requires WebAssembly and camera API for live scanning; works offline as PWA.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://github30.github.io/gemini4-neon-qr-scan/assets/og-image.png","softwareVersion":"1.0.0","isAccessibleForFree":true,"featureList":["WebAssembly SIMD128 on-device QR decoding","Optional WebGPU WGSL compute shader preprocessing","Multi-Frame Temporal Fusion super-resolution","Microscopic (1.00 px/module), defocus blur, and motion blur recovery","Fullscreen offline Progressive Web App (PWA)","Light and Dark mode with WCAG AAA contrast","5 languages: Japanese, English, Chinese, Korean, Vietnamese"],"codeRepository":"https://github.com/GitHub30/gemini4-neon-qr-scan"},{"@type":"HowTo","@id":"https://github30.github.io/gemini4-neon-qr-scan/en/#howto","name":"How to Scan a QR Code","inLanguage":"en","step":[{"@type":"HowToStep","position":1,"name":"1. Start Camera or Drop an Image","text":"Tap “Start Camera” to scan live video, or upload, drag-and-drop, or paste (Ctrl+V) a screenshot or photo."},{"@type":"HowToStep","position":2,"name":"2. Enable Multi-Frame Fusion for Extreme Conditions","text":"For distant microscopic codes or heavy low-light noise, switch to “Multi-Frame” mode to fuse soft log-likelihoods across frames."},{"@type":"HowToStep","position":3,"name":"3. Inspect, Copy, or Open Safely","text":"Only verified http/https URLs become clickable with explicit destination origin preview; Wi-Fi passwords stay masked until revealed."}]},{"@type":"FAQPage","@id":"https://github30.github.io/gemini4-neon-qr-scan/en/#faq","inLanguage":"en","mainEntity":[{"@type":"Question","name":"Are my camera frames or images ever uploaded to a server?","acceptedAnswer":{"@type":"Answer","text":"No. NeonQR runs 100% locally inside your browser using WebAssembly in a Web Worker and works completely offline once installed as a PWA."}},{"@type":"Question","name":"Why can NeonQR read tiny and heavily blurred QR codes that other scanners miss?","acceptedAnswer":{"@type":"Answer","text":"Instead of naive black-and-white thresholding, libneonqr combines photometric 8-DOF homography refinement, 2D physical optical deconvolution (Ridge-MMSE and Binary MAP), soft-decision Reed-Solomon erasure decoding, and Multi-Frame Temporal Fusion."}},{"@type":"Question","name":"How does NeonQR protect against malicious QR codes?","acceptedAnswer":{"@type":"Answer","text":"All decoded text is rendered strictly via textContent (immune to XSS). Only http/https links are clickable; javascript:, data:, USSD dialer codes (* and # in tel:), and Unicode Bidi spoofing characters (such as U+202E) are blocked and flagged."}},{"@type":"Question","name":"Can I install NeonQR as a fullscreen offline app?","acceptedAnswer":{"@type":"Answer","text":"Yes. NeonQR is a Fullscreen Progressive Web App (PWA) with offline Service Worker caching for iOS, Android, and desktop browsers."}}]}]}</script>
+</head>
+<body>
+  <div class="frame-blocker" role="region" aria-label="Embedded View Disabled for Security">
+    <div class="frame-blocker-card">
+      <p><strong>Embedded View Disabled for Security</strong></p>
+      <p class="hero-sub">To prevent clickjacking and unauthorized camera access, open NeonQR directly in its own browser tab or window.</p>
+      <p><a id="btn-open-top" class="btn btn-primary" href="https://github30.github.io/gemini4-neon-qr-scan/en/" target="_top" rel="noopener noreferrer">Open NeonQR Directly</a></p>
+    </div>
+  </div>
+
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="../en/">
+        <img class="brand-mark" src="../assets/favicon.svg" alt="" width="28" height="28">
+        <span>NeonQR</span>
+      </a>
+
+      <nav class="header-controls" aria-label="Primary controls">
+        <button id="btn-install" type="button" class="icon-btn" hidden>Install App</button>
+
+        <div class="lang-wrap">
+          <label for="lang-select" class="sr-only">Select language</label>
+          <select id="lang-select" class="lang-select" aria-label="Select language">
+            <option value="ja">日本語</option><option value="en" selected>English</option><option value="zh">中文</option><option value="ko">한국어</option><option value="vi">Tiếng Việt</option>
+          </select>
+          <svg class="lang-chevron" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/>
+          </svg>
+        </div>
+
+        <button id="btn-theme" type="button" class="icon-btn" aria-pressed="false" aria-label="Switch to dark mode">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <span data-theme-label>Light</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" class="main-wrap">
+    <div class="hero-compact">
+      <div>
+        <h1>Camera QR Code Scanner</h1>
+        <p class="hero-sub">Powered by WebAssembly SIMD128 and Multi-Frame Temporal Fusion to decode microscopic, defocused, motion-blurred, and noisy QR codes 100% on-device with zero uploads.</p>
+      </div>
+    </div>
+
+    <div class="workspace-grid">
+      <!-- Optical Camera Stage -->
+      <section id="scanner-card" class="scanner-card" aria-label="Camera QR Code Scanner">
+        <div id="viewport-frame" class="viewport-frame">
+          <video id="camera-video" class="viewport-video" playsinline muted autoplay></video>
+          <canvas id="overlay-canvas" class="viewport-overlay" aria-hidden="true"></canvas>
+
+          <div class="reticle" aria-hidden="true">
+            <span></span>
+            <div class="reticle-line"></div>
+          </div>
+
+          <div class="stage-hud-top">
+            <span id="hud-backend" class="hud-badge">WASM SIMD128 · Lazy</span>
+            <div class="hud-actions">
+              <button id="btn-torch" type="button" class="hud-btn" aria-label="Torch" aria-pressed="false" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                </svg>
+              </button>
+              <button id="btn-flip" type="button" class="hud-btn" aria-label="Switch Camera" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 014-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 01-4 4H3"/>
+                </svg>
+              </button>
+              <button id="btn-fullscreen" type="button" class="hud-btn" aria-label="Toggle Fullscreen" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="viewport-idle">
+            <svg class="idle-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+              <path d="M8 16V10a2 2 0 012-2h6M40 16V10a2 2 0 00-2-2h-6M8 32v6a2 2 0 002 2h6M40 32v6a2 2 0 01-2 2h-6"/>
+              <rect x="14" y="14" width="8" height="8" rx="1.5"/>
+              <rect x="26" y="14" width="8" height="8" rx="1.5"/>
+              <rect x="14" y="26" width="8" height="8" rx="1.5"/>
+              <path d="M26 26h4v4h-4zM32 30h2v4h-4v-2"/>
+            </svg>
+            <p class="idle-hint">Press “Start Camera”, or drag &amp; drop / paste (Ctrl+V) a QR code image here.</p>
+          </div>
+
+          <div id="fs-toast" class="fs-toast" role="status" aria-live="polite" hidden></div>
+
+          <div id="stage-zoom" class="stage-zoom" hidden>
+            <label for="zoom-range" class="sr-only">Camera zoom</label>
+            <input id="zoom-range" type="range" min="1" max="4" step="0.1" value="1">
+            <span id="zoom-value">1.0x</span>
+          </div>
+        </div>
+
+        <div class="stage-controls">
+          <div class="btn-group">
+            <button id="btn-camera" type="button" class="btn btn-primary" aria-pressed="false">Start Camera</button>
+            <button id="btn-upload" type="button" class="btn">Upload Image</button>
+            <input id="file-input" type="file" accept="image/*" class="sr-only" aria-label="Upload Image">
+          </div>
+
+          <div class="segmented" role="group" aria-label="Decoder mode">
+            <button type="button" data-scan-mode="fast" aria-pressed="false">Fast</button>
+            <button type="button" data-scan-mode="balanced" aria-pressed="true">Balanced</button>
+            <button type="button" data-scan-mode="multiframe" aria-pressed="false">Multi-Frame</button>
+          </div>
+        </div>
+
+        <div class="options-row">
+          <label class="check-toggle"><input id="chk-continuous" type="checkbox"><span>Continuous</span></label>
+          <label class="check-toggle"><input id="chk-multi-qr" type="checkbox"><span>Multi-QR</span></label>
+          <label class="check-toggle"><input id="chk-sound" type="checkbox"><span>Beep</span></label>
+          <label id="webgpu-toggle-wrap" class="check-toggle" hidden><input id="chk-webgpu" type="checkbox"><span>WebGPU Preproc</span></label>
+        </div>
+      </section>
+
+      <!-- Result & Session History Panel -->
+      <aside class="side-panel" aria-label="Scan Result">
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>Scan Result</h2>
+          </div>
+          <div id="status-banner" class="status-banner" role="status" aria-live="polite">Ready — start your camera or drop an image (all decoding runs locally on-device).</div>
+          <div id="result-container" class="result-slot">
+            <p class="hero-sub">Decoded links, Wi-Fi credentials, text, and optical telemetry appear here safely.</p>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>Session History</h2>
+            <button id="btn-clear-history" type="button" class="btn btn-sm" hidden>Clear</button>
+          </div>
+          <p id="history-empty" class="hero-sub">No scans yet. Sensitive payloads (Wi-Fi passwords, 2FA secrets) are kept in RAM only.</p>
+          <ul id="history-list" class="history-list"></ul>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Structured Technical Specs, HowTo & FAQ (AEO / GEO / AIO / LLMO) -->
+    <div class="info-sections">
+      <section class="section-card">
+        <h2>Technical Specifications &amp; Verified Performance</h2>
+        <p class="hero-sub spec-intro">NeonQR compiles the zero-dependency C++20 libneonqr engine into a 241 KB WebAssembly SIMD128 module running in a dedicated Web Worker with optional WebGPU preprocessing.</p>
+        <div class="spec-table-wrap">
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>NeonQR (libneonqr)</th>
+                <th>Engineering Details</th>
+              </tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td>Clean VGA Throughput</td>
+              <td class="mono">0.97–1.00 ms (1,000+ FPS)</td>
+              <td>Measured on C++20 AVX2/NEON; browser runs WASM SIMD128 inside a dedicated Web Worker.</td>
+            </tr>
+            <tr>
+              <td>Microscopic Resolution</td>
+              <td class="mono">1.00–1.25 px/mod single / 1.05 px MF</td>
+              <td>4-tier subpixel finder + 2x upsampling + Multi-Frame Drizzle temporal super-resolution.</td>
+            </tr>
+            <tr>
+              <td>Optical &amp; Motion Blur</td>
+              <td class="mono">Gaussian σ≤1.05m / Motion 2.7m (90%)</td>
+              <td>2D Ridge-MMSE equalizer + 2x-oversampled Binary MAP (FISTA + 2-bit swap ICM).</td>
+            </tr>
+            <tr>
+              <td>Extreme Noise &amp; Low Contrast</td>
+              <td class="mono">AWGN σ=65 &amp; 16% Salt-Pepper 100%</td>
+              <td>19-op SIMD sorting-network 3x3 median + Forney GMD &amp; Chase-II soft Reed-Solomon.</td>
+            </tr>
+            <tr>
+              <td>Security &amp; Privacy</td>
+              <td class="mono">100% On-Device · Strict CSP</td>
+              <td>Zero network uploads; blocks javascript:/data:/USSD/Bidi spoofing; RAM-only secrets.</td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section-card">
+        <h2>How to Scan a QR Code</h2>
+        <div class="faq-list">
+          <div class="faq-item"><strong>1. Start Camera or Drop an Image</strong><p>Tap “Start Camera” to scan live video, or upload, drag-and-drop, or paste (Ctrl+V) a screenshot or photo.</p></div>
+          <div class="faq-item"><strong>2. Enable Multi-Frame Fusion for Extreme Conditions</strong><p>For distant microscopic codes or heavy low-light noise, switch to “Multi-Frame” mode to fuse soft log-likelihoods across frames.</p></div>
+          <div class="faq-item"><strong>3. Inspect, Copy, or Open Safely</strong><p>Only verified http/https URLs become clickable with explicit destination origin preview; Wi-Fi passwords stay masked until revealed.</p></div>
+        </div>
+      </section>
+
+      <section class="section-card">
+        <h2>Frequently Asked Questions</h2>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Are my camera frames or images ever uploaded to a server?<span aria-hidden="true">+</span></summary>
+            <p>No. NeonQR runs 100% locally inside your browser using WebAssembly in a Web Worker and works completely offline once installed as a PWA.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Why can NeonQR read tiny and heavily blurred QR codes that other scanners miss?<span aria-hidden="true">+</span></summary>
+            <p>Instead of naive black-and-white thresholding, libneonqr combines photometric 8-DOF homography refinement, 2D physical optical deconvolution (Ridge-MMSE and Binary MAP), soft-decision Reed-Solomon erasure decoding, and Multi-Frame Temporal Fusion.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How does NeonQR protect against malicious QR codes?<span aria-hidden="true">+</span></summary>
+            <p>All decoded text is rendered strictly via textContent (immune to XSS). Only http/https links are clickable; javascript:, data:, USSD dialer codes (* and # in tel:), and Unicode Bidi spoofing characters (such as U+202E) are blocked and flagged.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can I install NeonQR as a fullscreen offline app?<span aria-hidden="true">+</span></summary>
+            <p>Yes. NeonQR is a Fullscreen Progressive Web App (PWA) with offline Service Worker caching for iOS, Android, and desktop browsers.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <span>NeonQR · 100% On-Device · Zero Tracking</span>
+    <div class="btn-group">
+      <a href="https://github.com/GitHub30/gemini4-neon-qr-scan" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+      <a href="../llms.txt">AI Docs (llms.txt)</a>
+    </div>
+  </footer>
+
+  <!-- Frozen Result Detail Modal -->
+  <div id="result-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h2 id="modal-title">Scan Result Details</h2>
+        <button id="btn-modal-close" type="button" class="btn btn-sm">Close</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <script id="i18n-data" type="application/json">{"theme_light":"Light","theme_dark":"Dark","theme_to_dark":"Switch to dark mode","theme_to_light":"Switch to light mode","btn_start":"Start Camera","btn_stop":"Stop Camera","status_starting":"Starting camera and loading WebAssembly engine…","status_scanning":"Scanning live camera feed (100% on-device)…","status_stopped":"Camera stopped.","status_interrupted":"Camera stream disconnected. Please start again.","status_paused_hidden":"Camera paused while tab was in background.","status_decoding_image":"Decoding image locally with WebAssembly…","status_decoded":"Decoded","status_not_found":"No QR code detected in this image.","err_no_camera_api":"Camera API unavailable. Access via HTTPS or upload an image.","err_framed":"Camera access is disabled when embedded inside an iframe.","err_permission":"Camera permission denied. You can also drop or upload an image.","err_camera_open":"Could not open camera. Make sure no other app is locking it.","err_torch":"Torch control is unavailable on this device.","err_not_image":"Please select a valid image file.","err_file_too_large":"Image is too large (limit: 25 MB / 50 MP).","err_image_load":"Failed to read image file.","err_wasm":"Failed to load WebAssembly decoder.","err_decode":"Decode error: ","err_copy":"Clipboard copy failed.","kind_url":"URL","kind_wifi":"Wi-Fi","kind_tel":"Phone","kind_email":"Email","kind_otp":"2FA / OTP","kind_text":"Text","kind_danger":"Blocked Scheme","badge_session_only":"RAM-only (not stored)","warn_bidi":"Warning: Hidden Unicode control chars stripped","warn_dangerous_scheme":"Warning: Executable URI scheme blocked","warn_ussd":"Warning: USSD/MMI dialer code blocked","warn_userinfo_url":"Warning: URL contains embedded credentials (@) — link disabled","warn_http_insecure":"Notice: Unencrypted HTTP link","warn_local_network":"Notice: Local / private network destination","warn_punycode":"Notice: Punycode internationalized domain","wifi_enc":"Security","wifi_pass":"Password","otp_issuer":"Issuer","otp_account":"Account","otp_secret":"Secret","btn_reveal":"Show Password","btn_hide":"Hide Password","btn_copy_pass":"Copy Password","btn_copy_ssid":"Copy SSID","btn_reveal_secret":"Show Secret","btn_hide_secret":"Hide Secret","btn_copy_secret":"Copy Secret","btn_open_link":"Open Link","btn_call":"Call","btn_email":"Send Email","btn_copy":"Copy","btn_details":"Details","copied":"Copied!"}</script>
+  <script type="module" src="../js/app.js"></script>
+</body>
+</html>
