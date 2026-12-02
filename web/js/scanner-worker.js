@@ -14,10 +14,87 @@ let wasmInitPromise = null;
 let wasmBaseName = "neonqr-scalar";
 let backendName = "WASM";
 let gpuPreproc = null;
+let offCanvas = null;
+let offCtx = null;
 
 // Strict serial execution queue so Wasm linear memory & WebGPU staging buffers never race!
 let taskChain = Promise.resolve();
 let latestCameraJobId = 0;
+
+function extractBitmapRgba(bitmap, targetW, targetH) {
+  let w = Number.isInteger(targetW) && targetW >= 15 ? targetW : bitmap.width;
+  let h = Number.isInteger(targetH) && targetH >= 15 ? targetH : bitmap.height;
+  // Enforce hard Wasm limits (4096 max dim, 4 MP max pixels)
+  const dimScale = Math.min(1, MAX_DIM / Math.max(w, h));
+  if (dimScale < 1) {
+    w = Math.max(15, Math.round(w * dimScale));
+    h = Math.max(15, Math.round(h * dimScale));
+  }
+  if (w * h > MAX_PIXELS) {
+    const pxScale = Math.sqrt(MAX_PIXELS / (w * h));
+    w = Math.max(15, Math.floor(w * pxScale));
+    h = Math.max(15, Math.floor(h * pxScale));
+  }
+  if (!offCanvas) {
+    offCanvas = new OffscreenCanvas(w, h);
+    offCtx = offCanvas.getContext("2d", { willReadFrequently: true, alpha: false });
+  }
+  if (offCanvas.width !== w || offCanvas.height !== h) {
+    offCanvas.width = w;
+    offCanvas.height = h;
+  }
+  offCtx.imageSmoothingEnabled = true;
+  offCtx.imageSmoothingQuality = "high";
+  offCtx.drawImage(bitmap, 0, 0, w, h);
+  const rgba = offCtx.getImageData(0, 0, w, h).data;
+  return { rgba, width: w, height: h };
+}
+
+/**
+ * Ultra-fast (<0.1 ms) subsampled Laplacian sharpness & luminance metric on the
+ * center 50% ROI, computed off the main thread for closed-loop Auto-Focus.
+ */
+function computeCenterMetrics(rgba, w, h) {
+  if (w < 16 || h < 16) return { sharpness: 0, meanLuma: 0 };
+  const d = Math.max(w, h) > 1440 ? 2 : 1;
+  const x0 = Math.max(d, Math.floor(w * 0.25));
+  const x1 = Math.min(w - d - 1, Math.floor(w * 0.75));
+  const y0 = Math.max(d, Math.floor(h * 0.25));
+  const y1 = Math.min(h - d - 1, Math.floor(h * 0.75));
+  const span = Math.max(1, Math.min(x1 - x0, y1 - y0));
+  const step = Math.max(2, Math.floor(span / 32));
+  const rowStride = w * 4;
+  const dx4 = d * 4;
+  const dyRow = d * rowStride;
+
+  let sumLap = 0;
+  let sumLuma = 0;
+  let count = 0;
+
+  for (let y = y0; y <= y1; y += step) {
+    const row = y * rowStride;
+    for (let x = x0; x <= x1; x += step) {
+      const idx = row + x * 4;
+      const c = (rgba[idx] * 77 + rgba[idx + 1] * 150 + rgba[idx + 2] * 29) >> 8;
+      const il = idx - dx4;
+      const ir = idx + dx4;
+      const iu = idx - dyRow;
+      const idn = idx + dyRow;
+      const l = (rgba[il] * 77 + rgba[il + 1] * 150 + rgba[il + 2] * 29) >> 8;
+      const r = (rgba[ir] * 77 + rgba[ir + 1] * 150 + rgba[ir + 2] * 29) >> 8;
+      const u = (rgba[iu] * 77 + rgba[iu + 1] * 150 + rgba[iu + 2] * 29) >> 8;
+      const dn = (rgba[idn] * 77 + rgba[idn + 1] * 150 + rgba[idn + 2] * 29) >> 8;
+      sumLap += Math.abs(2 * c - l - r) + Math.abs(2 * c - u - dn);
+      sumLuma += c;
+      count += 1;
+    }
+  }
+  if (!count) return { sharpness: 0, meanLuma: 0 };
+  return {
+    sharpness: sumLap / count,
+    meanLuma: sumLuma / count,
+  };
+}
 
 function supportsWasmSimd() {
   try {
@@ -105,11 +182,13 @@ async function processMessage(msg) {
     try {
       await ensureWasm();
       const gpuSupported = typeof navigator !== "undefined" && Boolean(navigator.gpu);
+      const offscreen = typeof OffscreenCanvas !== "undefined";
       self.postMessage({
         type: "ready",
         backend: backendName,
         wasmBaseName,
         gpuSupported,
+        offscreen,
       });
     } catch (err) {
       self.postMessage({
@@ -140,6 +219,8 @@ async function processMessage(msg) {
         gpuPreproc.destroy();
         gpuPreproc = null;
       }
+      offCanvas = null;
+      offCtx = null;
     } catch {
       // Ignore
     }
@@ -147,16 +228,20 @@ async function processMessage(msg) {
   }
 
   if (msg.type === "scan") {
-    const { id, sessionId, isImage, width, height, mode, maxCodes, tryInverted, multiFrame, useWebGpu } = msg;
+    const { id, sessionId, isImage, mode, maxCodes, tryInverted, multiFrame, useWebGpu, bitmap } = msg;
+    let width = msg.width;
+    let height = msg.height;
+
     // Drop superseded live-camera frames if a newer camera frame arrived while queued
     if (!isImage && id < latestCameraJobId) {
+      if (bitmap && typeof bitmap.close === "function") bitmap.close();
       self.postMessage({
         type: "result",
         id,
         sessionId,
         isImage: false,
-        width,
-        height,
+        width: width || 0,
+        height: height || 0,
         results: [],
         backend: backendName,
         ms: 0,
@@ -165,15 +250,43 @@ async function processMessage(msg) {
     }
 
     try {
-      if (
-        !Number.isInteger(width) ||
-        !Number.isInteger(height) ||
-        width < 15 ||
-        height < 15 ||
-        width > MAX_DIM ||
-        height > MAX_DIM ||
-        width * height > MAX_PIXELS
-      ) {
+      let rgba;
+      if (bitmap) {
+        try {
+          const extracted = extractBitmapRgba(bitmap, width, height);
+          rgba = extracted.rgba;
+          width = extracted.width;
+          height = extracted.height;
+        } finally {
+          if (typeof bitmap.close === "function") bitmap.close();
+        }
+      } else {
+        if (
+          !Number.isInteger(width) ||
+          !Number.isInteger(height) ||
+          width < 15 ||
+          height < 15 ||
+          width > MAX_DIM ||
+          height > MAX_DIM ||
+          width * height > MAX_PIXELS
+        ) {
+          self.postMessage({
+            type: "result",
+            id,
+            sessionId,
+            isImage: Boolean(isImage),
+            width: width || 0,
+            height: height || 0,
+            results: [],
+            backend: backendName,
+            ms: 0,
+          });
+          return;
+        }
+        rgba = new Uint8Array(msg.rgbaBuffer);
+      }
+
+      if (!rgba || rgba.byteLength < width * height * 4) {
         self.postMessage({
           type: "result",
           id,
@@ -188,24 +301,10 @@ async function processMessage(msg) {
         return;
       }
 
-      const rgba = new Uint8Array(msg.rgbaBuffer);
-      if (rgba.byteLength < width * height * 4) {
-        self.postMessage({
-          type: "result",
-          id,
-          sessionId,
-          isImage: Boolean(isImage),
-          width,
-          height,
-          results: [],
-          backend: backendName,
-          ms: 0,
-        });
-        return;
-      }
-
       const mod = await ensureWasm();
       const t0 = performance.now();
+
+      const metrics = !isImage ? computeCenterMetrics(rgba, width, height) : null;
 
       let usedGpu = false;
       let grayFromGpu = null;
@@ -245,6 +344,8 @@ async function processMessage(msg) {
         width,
         height,
         results,
+        sharpness: metrics ? metrics.sharpness : null,
+        meanLuma: metrics ? metrics.meanLuma : null,
         backend: usedGpu ? `WebGPU + ${backendName}` : backendName,
         ms,
       });

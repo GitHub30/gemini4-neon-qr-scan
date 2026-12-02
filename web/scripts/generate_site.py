@@ -42,9 +42,13 @@ LOCALES = {
         "btn_stop": "カメラを停止",
         "btn_upload": "画像を選択",
         "btn_flip": "カメラ切替",
+        "btn_af": "スマート自動フォーカス（ボケ検知で自動ピント合わせ）",
         "btn_torch": "ライト",
         "btn_fullscreen": "フルスクリーン切替",
         "zoom_label": "ズーム倍率",
+        "zoom_reset_label": "ズームを 1.0x にリセット",
+        "zoom_mode_label": "ズーム方式を切り替え（低ノイズ HDクロップ / カメラ光学・HWズーム）",
+        "zoom_mode_crop": "HDクロップ",
         "mode_label": "解析モード",
         "mode_fast": "高速 (Fast)",
         "mode_balanced": "標準 (Balanced)",
@@ -53,6 +57,10 @@ LOCALES = {
         "opt_multi_qr": "複数QR同時",
         "opt_sound": "読み取り音",
         "opt_webgpu": "WebGPU 前処理",
+        "res_label": "解像度",
+        "res_uhd": "4K UHD (最高)",
+        "res_fhd": "Full HD (1080p)",
+        "res_hd": "HD (720p)",
         "result_heading": "スキャン結果",
         "status_idle": "待機中 — カメラまたは画像からスキャンを開始できます（画像は外部送信されません）。",
         "result_placeholder": "QR コードを読み取ると、安全なリンク・Wi-Fi 情報・テキスト・解析メトリクスがここに表示されます。",
@@ -99,7 +107,12 @@ LOCALES = {
             "theme_to_light": "ライトモードに切り替え",
             "btn_start": "カメラを開始",
             "btn_stop": "カメラを停止",
+            "zoom_mode_crop": "HDクロップ",
+            "zoom_mode_hw": "光学/HW",
+            "af_on": "自動フォーカス ON：ボケを検知すると自動でピントを合わせ直します。",
+            "af_off": "自動フォーカス OFF（タップでピント合わせは引き続き使えます）。",
             "status_starting": "カメラを起動し WebAssembly エンジンを読み込んでいます…",
+            "status_switching_res": "カメラ解像度を切り替えています…",
             "status_scanning": "ライブカメラをスキャン中（100% 端末内処理）…",
             "status_stopped": "カメラを停止しました。",
             "status_interrupted": "カメラの接続が中断されました。再度開始してください。",
@@ -172,9 +185,13 @@ LOCALES = {
         "btn_stop": "Stop Camera",
         "btn_upload": "Upload Image",
         "btn_flip": "Switch Camera",
+        "btn_af": "Smart auto-focus (refocuses automatically when blurry)",
         "btn_torch": "Torch",
         "btn_fullscreen": "Toggle Fullscreen",
         "zoom_label": "Camera zoom",
+        "zoom_reset_label": "Reset zoom to 1.0x",
+        "zoom_mode_label": "Switch zoom mode (low-noise HD Crop / camera optical-HW zoom)",
+        "zoom_mode_crop": "HD Crop",
         "mode_label": "Decoder mode",
         "mode_fast": "Fast",
         "mode_balanced": "Balanced",
@@ -183,6 +200,10 @@ LOCALES = {
         "opt_multi_qr": "Multi-QR",
         "opt_sound": "Beep",
         "opt_webgpu": "WebGPU Preproc",
+        "res_label": "Resolution",
+        "res_uhd": "4K UHD (Max)",
+        "res_fhd": "Full HD (1080p)",
+        "res_hd": "HD (720p)",
         "result_heading": "Scan Result",
         "status_idle": "Ready — start your camera or drop an image (all decoding runs locally on-device).",
         "result_placeholder": "Decoded links, Wi-Fi credentials, text, and optical telemetry appear here safely.",
@@ -229,7 +250,12 @@ LOCALES = {
             "theme_to_light": "Switch to light mode",
             "btn_start": "Start Camera",
             "btn_stop": "Stop Camera",
+            "zoom_mode_crop": "HD Crop",
+            "zoom_mode_hw": "Optical/HW",
+            "af_on": "Auto-focus ON: refocuses automatically when the image gets blurry.",
+            "af_off": "Auto-focus OFF (tap the preview to focus manually).",
             "status_starting": "Starting camera and loading WebAssembly engine…",
+            "status_switching_res": "Switching camera resolution…",
             "status_scanning": "Scanning live camera feed (100% on-device)…",
             "status_stopped": "Camera stopped.",
             "status_interrupted": "Camera stream disconnected. Please start again.",
@@ -302,9 +328,13 @@ LOCALES = {
         "btn_stop": "停止相机",
         "btn_upload": "选择图片",
         "btn_flip": "切换摄像头",
+        "btn_af": "智能自动对焦（检测到模糊时自动重新对焦）",
         "btn_torch": "闪光灯",
         "btn_fullscreen": "切换全屏",
         "zoom_label": "缩放倍率",
+        "zoom_reset_label": "将缩放重置为 1.0x",
+        "zoom_mode_label": "切换缩放方式（低噪点高清裁剪 / 相机光学硬件缩放）",
+        "zoom_mode_crop": "高清裁剪",
         "mode_label": "解码模式",
         "mode_fast": "极速",
         "mode_balanced": "均衡",
@@ -313,6 +343,10 @@ LOCALES = {
         "opt_multi_qr": "多码同扫",
         "opt_sound": "提示音",
         "opt_webgpu": "WebGPU 预处理",
+        "res_label": "分辨率",
+        "res_uhd": "4K 超清 (最高)",
+        "res_fhd": "Full HD (1080p)",
+        "res_hd": "HD (720p)",
         "result_heading": "扫描结果",
         "status_idle": "就绪 — 可启动相机或上传图片（所有计算均在本地完成）。",
         "result_placeholder": "解码后的安全链接、Wi-Fi 配置、纯文本及光学解码指标将显示于此。",
@@ -359,7 +393,12 @@ LOCALES = {
             "theme_to_light": "切换至浅色模式",
             "btn_start": "启动相机",
             "btn_stop": "停止相机",
+            "zoom_mode_crop": "高清裁剪",
+            "zoom_mode_hw": "光学/硬件",
+            "af_on": "自动对焦已开启：检测到模糊时自动重新对焦。",
+            "af_off": "自动对焦已关闭（仍可点按画面手动对焦）。",
             "status_starting": "正在启动相机并加载 WebAssembly 引擎…",
+            "status_switching_res": "正在切换相机分辨率…",
             "status_scanning": "正在实时扫描（100% 本地运行）…",
             "status_stopped": "已停止相机。",
             "status_interrupted": "相机连接已中断，请重新启动。",
@@ -432,9 +471,13 @@ LOCALES = {
         "btn_stop": "카메라 중지",
         "btn_upload": "이미지 선택",
         "btn_flip": "카메라 전환",
+        "btn_af": "스마트 자동 초점 (흐림 감지 시 자동 재초점)",
         "btn_torch": "플래시",
         "btn_fullscreen": "전체화면 전환",
         "zoom_label": "줌 배율",
+        "zoom_reset_label": "줌을 1.0x로 재설정",
+        "zoom_mode_label": "줌 방식 전환(저노이즈 HD 크롭 / 카메라 광학·HW 줌)",
+        "zoom_mode_crop": "HD 크롭",
         "mode_label": "디코딩 모드",
         "mode_fast": "고속",
         "mode_balanced": "균형",
@@ -443,6 +486,10 @@ LOCALES = {
         "opt_multi_qr": "다중 QR",
         "opt_sound": "알림음",
         "opt_webgpu": "WebGPU 전처리",
+        "res_label": "해상도",
+        "res_uhd": "4K UHD (최고)",
+        "res_fhd": "Full HD (1080p)",
+        "res_hd": "HD (720p)",
         "result_heading": "스캔 결과",
         "status_idle": "대기 중 — 카메라를 시작하거나 이미지를 업로드하세요(외부 전송 없음).",
         "result_placeholder": "인식된 안전 링크, Wi-Fi 정보, 텍스트 및 광학 디코딩 지표가 여기에 표시됩니다.",
@@ -489,7 +536,12 @@ LOCALES = {
             "theme_to_light": "라이트 모드로 전환",
             "btn_start": "카메라 시작",
             "btn_stop": "카메라 중지",
+            "zoom_mode_crop": "HD 크롭",
+            "zoom_mode_hw": "광학/HW",
+            "af_on": "자동 초점 켜짐: 흐려지면 자동으로 초점을 다시 맞춥니다.",
+            "af_off": "자동 초점 꺼짐 (화면을 탭하여 수동으로 초점 맞추기).",
             "status_starting": "카메라 시작 및 WebAssembly 엔진 로딩 중…",
+            "status_switching_res": "카메라 해상도를 전환하는 중…",
             "status_scanning": "실시간 카메라 스캔 중(100% 기기 내 처리)…",
             "status_stopped": "카메라가 중지되었습니다.",
             "status_interrupted": "카메라 연결이 중단되었습니다. 다시 시작해 주세요.",
@@ -562,9 +614,13 @@ LOCALES = {
         "btn_stop": "Tắt Camera",
         "btn_upload": "Chọn Ảnh",
         "btn_flip": "Đổi Camera",
+        "btn_af": "Lấy nét tự động thông minh (tự lấy nét lại khi bị mờ)",
         "btn_torch": "Đèn Flash",
         "btn_fullscreen": "Toàn màn hình",
         "zoom_label": "Mức thu phóng",
+        "zoom_reset_label": "Đặt lại thu phóng về 1.0x",
+        "zoom_mode_label": "Đổi chế độ thu phóng (Cắt HD ít nhiễu / Thu phóng quang học-HW)",
+        "zoom_mode_crop": "Cắt HD",
         "mode_label": "Chế độ giải mã",
         "mode_fast": "Nhanh",
         "mode_balanced": "Cân bằng",
@@ -573,6 +629,10 @@ LOCALES = {
         "opt_multi_qr": "Nhiều QR",
         "opt_sound": "Âm báo",
         "opt_webgpu": "Tiền xử lý WebGPU",
+        "res_label": "Độ phân giải",
+        "res_uhd": "4K UHD (Tối đa)",
+        "res_fhd": "Full HD (1080p)",
+        "res_hd": "HD (720p)",
         "result_heading": "Kết Quả Quét",
         "status_idle": "Sẵn sàng — bật camera hoặc tải ảnh lên (xử lý hoàn toàn cục bộ).",
         "result_placeholder": "Liên kết an toàn, thông tin Wi-Fi, văn bản và thông số giải mã sẽ hiển thị tại đây.",
@@ -619,7 +679,12 @@ LOCALES = {
             "theme_to_light": "Chuyển sang chế độ sáng",
             "btn_start": "Bật Camera",
             "btn_stop": "Tắt Camera",
+            "zoom_mode_crop": "Cắt HD",
+            "zoom_mode_hw": "Quang học",
+            "af_on": "Đã BẬT lấy nét tự động: tự lấy nét lại khi hình bị mờ.",
+            "af_off": "Đã TẮT lấy nét tự động (chạm vào khung hình để lấy nét).",
             "status_starting": "Đang bật camera và tải bộ giải mã WebAssembly…",
+            "status_switching_res": "Đang chuyển độ phân giải camera…",
             "status_scanning": "Đang quét trực tiếp (100% cục bộ)…",
             "status_stopped": "Đã tắt camera.",
             "status_interrupted": "Kết nối camera bị ngắt. Vui lòng bật lại.",
@@ -926,6 +991,7 @@ def render_page(code: str, html_lang: str, og_locale: str, subdir: str) -> str:
           <video id="camera-video" class="viewport-video" playsinline muted autoplay></video>
           <canvas id="overlay-canvas" class="viewport-overlay" aria-hidden="true"></canvas>
 
+          <div id="focus-ring" class="focus-ring" aria-hidden="true" hidden></div>
           <div class="reticle" aria-hidden="true">
             <span></span>
             <div class="reticle-line"></div>
@@ -934,6 +1000,7 @@ def render_page(code: str, html_lang: str, og_locale: str, subdir: str) -> str:
           <div class="stage-hud-top">
             <span id="hud-backend" class="hud-badge">WASM SIMD128 · Lazy</span>
             <div class="hud-actions">
+              <button id="btn-af" type="button" class="hud-btn hud-btn-af" aria-label="AF: {e(loc["btn_af"])}" aria-pressed="true" hidden>AF</button>
               <button id="btn-torch" type="button" class="hud-btn" aria-label="{e(loc["btn_torch"])}" aria-pressed="false" hidden>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
@@ -968,7 +1035,8 @@ def render_page(code: str, html_lang: str, og_locale: str, subdir: str) -> str:
           <div id="stage-zoom" class="stage-zoom" hidden>
             <label for="zoom-range" class="sr-only">{e(loc["zoom_label"])}</label>
             <input id="zoom-range" type="range" min="1" max="4" step="0.1" value="1">
-            <span id="zoom-value">1.0x</span>
+            <button id="zoom-value" type="button" class="zoom-pill" aria-label="{e(loc["zoom_reset_label"])}" title="{e(loc["zoom_reset_label"])}">1.0x</button>
+            <button id="btn-zoom-mode" type="button" class="zoom-pill" aria-pressed="true" aria-label="{e(loc["zoom_mode_label"])}" title="{e(loc["zoom_mode_label"])}" hidden>{e(loc["zoom_mode_crop"])}</button>
           </div>
         </div>
 
@@ -991,6 +1059,14 @@ def render_page(code: str, html_lang: str, og_locale: str, subdir: str) -> str:
           <label class="check-toggle"><input id="chk-multi-qr" type="checkbox"><span>{e(loc["opt_multi_qr"])}</span></label>
           <label class="check-toggle"><input id="chk-sound" type="checkbox"><span>{e(loc["opt_sound"])}</span></label>
           <label id="webgpu-toggle-wrap" class="check-toggle" hidden><input id="chk-webgpu" type="checkbox"><span>{e(loc["opt_webgpu"])}</span></label>
+          <div class="res-picker">
+            <label for="res-select">{e(loc["res_label"])}</label>
+            <select id="res-select" class="res-select" aria-label="{e(loc["res_label"])}">
+              <option value="uhd" selected>{e(loc["res_uhd"])}</option>
+              <option value="fhd">{e(loc["res_fhd"])}</option>
+              <option value="hd">{e(loc["res_hd"])}</option>
+            </select>
+          </div>
         </div>
       </section>
 
@@ -1122,6 +1198,7 @@ def write_seo_llmo_files():
 - **Ultra-Fast & Ultra-Robust v2 Engine**: Clean VGA 0.32–0.34 ms (2,976–3,096 FPS) on native AVX2; 97.4% accuracy at 1.66 ms mean (0 false decodes) across 14 QR categories vs opus55-qr-scan (90.4% at 2.24 ms).
 - **Microscopic & Extreme Blur Recovery**: Decodes microscopic QR codes down to 1.00 px/module (93.3%) and 1.25 px/module (100%), optical Gaussian defocus blur up to sigma = 1.05 modules (80%), directional motion blur up to 2.7 modules (80%), heavy AWGN (sigma = 65, 0.57 ms), and 16% salt-and-pepper noise (100%).
 - **Multi-Frame Temporal Fusion**: Accumulates soft log-likelihood ratios (LLRs), stitches Reed-Solomon blocks across frames, and performs 2x Drizzle Shift-and-Add super-resolution for sub-Nyquist (1.05 px/module, 100% in 3.8–8.5 ms) and extreme noise bursts.
+- **High-Resolution Camera, Low-Noise Hybrid Zoom & Smart Auto-Focus**: Requests up to 4K UHD (3840x2160) / Full HD (1920x1080) without frame-rate binning constraints, locks frames via `requestVideoFrameCallback` + zero-copy `createImageBitmap` -> Worker `OffscreenCanvas`, defaults to lossless HD sensor crop zoom (with 1-tap Optical/HW telephoto toggle), and runs closed-loop Laplacian sharpness auto-focus (`single-shot` -> `continuous` refocus, CDAF `focusDistance` sweep, post-zoom refocus, and Tap-to-Focus).
 - **Security Hardening**: Strict `http:`/`https:` link allowlist, blocks `javascript:`/`data:`/USSD dialer codes (`*`/`#`), strips and flags Unicode Bidirectional override spoofing (U+202E), and keeps sensitive Wi-Fi/2FA payloads in RAM only.
 
 ## Localized Web App URLs
@@ -1151,7 +1228,7 @@ License / Privacy: Zero telemetry, 100% client-side execution inside Web Worker.
 4. **2D Optical Deconvolution (`src/equalizer.cpp`)**: 3x3/5x5 and 0.5-module oversampled Ridge-MMSE equalizers, early-stop 5x5 anisotropic Binary MAP (FISTA + ICM) for motion blur up to 3.5 modules, and separable O(14)-residual 2x-oversampled erf-Gaussian Binary MAP (FISTA + branch-free 1-bit/2-bit pair-swap ICM) with exact R^2 fit gating.
 5. **Soft-Decision Reed-Solomon (`src/rs_decoder.hpp`)**: GF(2^8) Berlekamp-Massey with erasures (2e + s <= n_ec), Forney GMD erasure scheduling, surgically gated Chase-II bit-flipping, 30-bit soft BCH(15,5) format recovery, strict syndrome re-verification, and ISO/IEC 18004 padding checks achieving 0 false decodes across all benchmark suites.
 6. **Multi-Frame Temporal Fusion (`src/multiframe_scanner.cpp`)**: Canonical grid SNR^2-weighted LLR accumulation, cross-frame RS block stitching, and coarse-to-fine SIMD subpixel registration + 2x Drizzle Shift-and-Add super-resolution.
-7. **Browser Acceleration (`web/js/scanner-worker.js`, `web/js/webgpu-preproc.js`)**: Lazy-loaded 332 KB `neonqr-simd.wasm` (with automatic 295 KB `neonqr-scalar.wasm` fallback) plus optional WebGPU WGSL compute shader RGBA32-to-Gray8 preprocessing.
+7. **Browser Acceleration & High-Res Camera (`web/js/app.js`, `web/js/scanner-worker.js`, `web/js/webgpu-preproc.js`)**: Lazy-loaded 332 KB `neonqr-simd.wasm` (with automatic 295 KB `neonqr-scalar.wasm` fallback), optional WebGPU WGSL compute shader RGBA32-to-Gray8 preprocessing, 4K UHD / Full HD 1080p `requestVideoFrameCallback` + `createImageBitmap` -> Worker `OffscreenCanvas` zero-main-thread-stall capture (decoding native Full HD / up to 2560px QHD), lossless HD sensor crop zoom + 1-tap Optical/HW telephoto zoom, and closed-loop worker-side Laplacian sharpness Auto-Focus (`single-shot` -> `continuous` refocus + 5-point CDAF `focusDistance` sweep + Tap-to-Focus).
 
 ## Verified Benchmark Summary (X86_AVX2, `-O3 -march=native`, 0 False Decodes)
 - **Clean VGA (640x480)**: 0.32–0.34 ms median (2,976–3,096 FPS) vs opus55-qr-scan (0.55–0.58 ms), ZXing-C++ 2.2.1 (1.22–1.40 ms), and ZBar 0.23.93 (6.60 ms).

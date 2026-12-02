@@ -203,13 +203,14 @@ for r in results:
 
 `libneonqr v2` を **WebAssembly SIMD128（`neonqr-simd.wasm`, 332 KB）** + スカラーフォールバック（`neonqr-scalar.wasm`, 295 KB）へコンパイルし、専用 Web Worker と任意の **WebGPU WGSL コンピュートシェーダー前処理** で 100% 端末内完結（画像送信ゼロ）のカメラ QR コードスキャナー PWA を構築しました。
 
+- **高解像度カメラ（4K UHD / Full HD）・低ノイズハイブリッドズーム・スマート自動フォーカス**: 4K (`3840×2160`) → 1440p → 1080p をフレームレート制約なし（ビニング回避）で高精細取得し、`requestVideoFrameCallback` + `createImageBitmap` → Worker `OffscreenCanvas`（`alpha: false`）でメインスレッド無停止かつフルネイティブ解像度（最大 2560px / 4MP）でデコード。デジタル増幅ノイズなしで切り出す **HDクロップズーム（デフォルト）** と **光学/HW ズーム** のワンタップ切替・ピンチズームに加え、Worker 側ラプラシアン鮮鋭度監視による **スマート自動フォーカス（`AF` トグル・ボケ/ズーム後オートリフォーカス・5 点 CDAF フォーカス距離スイープ・タップフォーカス＆光学フォーカスリング）** に対応。
 - **モダン UI & フルスクリーン PWA**: 光学機器テイストのレスポンシブ UI、ライト/ダークモード（OS 設定同期・チラつきゼロ）、Native Fullscreen API + iOS CSS フォールバック、オフライン対応 Service Worker（`web/sw.js`）。
 - **5 言語ドロップダウン対応**: 日本語 (`/`)・English (`/en/`)・中文 (`/zh/`)・한국어 (`/ko/`)・Tiếng Việt (`/vi/`)。
 - **OGP / SEO / AIO / AEO / GEO / LLMO 対応**: 全言語 `canonical` / `hreflang` / `x-default`、OGP / Twitter Card 画像（1200×630）、JSON-LD（`WebApplication` + `HowTo` + `FAQPage`）、`robots.txt`、`sitemap.xml`、`llms.txt`、`llms-full.txt`。
 - **Google Lighthouse 全 5 言語（モバイル & デスクトップ全 10 回）オール 100 点**:
   Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100** / Agentic Browsing **100**（厳格 SHA-256 ハッシュ CSP 下でクリティカル CSS・テーマ初期化をゼロブロック化）。
 - **敵対的セキュリティレビュー・ハードニング済み**:
-  厳格 CSP（`'unsafe-inline'` なし、SHA-256 ハッシュ許可のみ）、クリックジャッキング保護（iframe 遮断）、`javascript:`/`data:`/USSD（多重エンコード含む）/緊急番号 `tel:`/RTLO (`U+202E`) 遮断、Wi-Fi パスワード・2FA (`otpauth://`) シークレットのデフォルトマスク＋RAM 限定保持、Shift-JIS 漢字フォールバック、50 MP デコンプレッションボム拒否、Playwright 50 ケース自動回帰テスト全合格。
+  厳格 CSP（`'unsafe-inline'` なし、SHA-256 ハッシュ許可のみ）、クリックジャッキング保護（iframe 遮断）、`javascript:`/`data:`/USSD（多重エンコード含む）/緊急番号 `tel:`/RTLO (`U+202E`) 遮断、Wi-Fi パスワード・2FA (`otpauth://`) シークレットのデフォルトマスク＋RAM 限定保持、Shift-JIS 漢字フォールバック、50 MP デコンプレッションボム拒否、Playwright 68 ケース自動回帰テスト全合格。
 
 ```bash
 # WebAssembly (SIMD128 + Scalar) の再ビルド（Emscripten 必要）
@@ -218,7 +219,7 @@ bash wasm/build_wasm.sh
 # 5 言語静的ページ + SEO/LLMO ファイル再生成
 python3 web/scripts/generate_site.py
 
-# Playwright E2E + 敵対的セキュリティ回帰テスト（50 ケース）
+# Playwright E2E + 敵対的セキュリティ + 高解像度カメラ & AF 回帰テスト（68 ケース）
 python3 tests/test_web_e2e.py
 
 # Google Lighthouse 全 5 言語（モバイル & デスクトップ）検証

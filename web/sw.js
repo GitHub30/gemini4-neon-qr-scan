@@ -6,7 +6,7 @@
  */
 
 const CACHE_PREFIX = "neonqr-pwa-";
-const CACHE_NAME = "neonqr-pwa-v4";
+const CACHE_NAME = "neonqr-pwa-v5";
 
 const CORE_PRECACHE = [
   "./",

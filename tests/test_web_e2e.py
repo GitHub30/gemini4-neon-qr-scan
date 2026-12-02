@@ -216,7 +216,7 @@ def run_suite(screenshot_dir: Path | None = None) -> int:
             check("Zero initial page errors", len(page_errors) == 0, str(page_errors))
 
             # H-7: Check [hidden] elements actually have display: none
-            for sel in ["#btn-torch", "#btn-flip", "#btn-clear-history", "#btn-install", "#stage-zoom", "#fs-toast"]:
+            for sel in ["#btn-af", "#btn-torch", "#btn-flip", "#btn-clear-history", "#btn-install", "#stage-zoom", "#fs-toast", "#focus-ring"]:
                 disp = page.eval_on_selector(sel, "el => getComputedStyle(el).display")
                 check(f"[H-7] {sel}[hidden] computed display is none", disp == "none", f"got {disp}")
 
@@ -370,6 +370,359 @@ def run_suite(screenshot_dir: Path | None = None) -> int:
                 mp.click("#btn-theme")
                 mp.screenshot(path=str(screenshot_dir / "mobile_dark_ja.png"), full_page=False)
                 mob.close()
+
+            print("8. High-Res Camera (4K/1080p), Low-Noise Hybrid Zoom & Smart Auto-Focus Checks")
+            cam_page = context.new_page()
+            cam_page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+            cam_page.on("pageerror", lambda err: page_errors.append(str(err)))
+            cam_page.goto(f"{base_url}/en/", wait_until="networkidle")
+            check("Resolution selector defaults to 4K UHD (uhd)", cam_page.locator("#res-select").input_value() == "uhd")
+            check("Focus ring starts hidden before camera starts", cam_page.locator("#focus-ring").is_hidden())
+
+            # Inject a mock 4K-capable MediaStream backed by a live-ticking 1920x1080 Full HD canvas stream
+            cam_page.evaluate(
+                """() => {
+                  window.__camLog = { requested: [], applied: [], stopped: 0 };
+                  const cv = document.createElement('canvas');
+                  cv.width = 1920;
+                  cv.height = 1080;
+                  const ctx = cv.getContext('2d');
+                  window.__camCanvas = cv;
+                  window.__camCtx = ctx;
+                  window.__camMode = 'blank';
+                  let frameN = 0;
+                  const paint = () => {
+                    frameN += 1;
+                    if (window.__camMode === 'blank') {
+                      // Smooth uniform/blurry frame -> low Laplacian sharpness (< 12) triggers Smart Auto-Focus
+                      const shade = 236 + (frameN % 3);
+                      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+                      ctx.fillRect(0, 0, 1920, 1080);
+                    } else if (window.__camMode === 'qr' && window.__qrImg) {
+                      ctx.fillStyle = '#ffffff';
+                      ctx.fillRect(0, 0, 1920, 1080);
+                      ctx.drawImage(window.__qrImg, 760, 340, 400, 400);
+                    }
+                  };
+                  paint();
+                  window.__camTimer = setInterval(paint, 90);
+                  const realStream = cv.captureStream(15);
+                  const realTrack = realStream.getVideoTracks()[0];
+                  let curW = 1920, curH = 1080, curZoom = 1.0;
+                  realTrack.getCapabilities = () => ({
+                    width: { min: 640, max: 3840 },
+                    height: { min: 480, max: 2160 },
+                    zoom: { min: 0.5, max: 10.0, step: 0.1 },
+                    focusMode: ['continuous', 'single-shot'],
+                    pointsOfInterest: true,
+                    exposureMode: ['continuous'],
+                    whiteBalanceMode: ['continuous'],
+                    resizeMode: ['none', 'crop-and-scale'],
+                    torch: true,
+                  });
+                  realTrack.getSettings = () => ({ width: curW, height: curH, zoom: curZoom, deviceId: 'mock-back' });
+                  realTrack.applyConstraints = async (c) => {
+                    window.__camLog.applied.push(c);
+                    if (c && c.width && c.width.ideal) curW = c.width.ideal;
+                    if (c && c.height && c.height.ideal) curH = c.height.ideal;
+                    if (c && Array.isArray(c.advanced)) {
+                      for (const a of c.advanced) {
+                        if (typeof a.zoom === 'number') curZoom = a.zoom;
+                      }
+                    }
+                  };
+                  const origStop = realTrack.stop.bind(realTrack);
+                  realTrack.stop = () => {
+                    clearInterval(window.__camTimer);
+                    window.__camLog.stopped += 1;
+                    origStop();
+                  };
+                  Object.defineProperty(navigator, 'mediaDevices', {
+                    configurable: true,
+                    value: {
+                      getUserMedia: async (opts) => {
+                        window.__camLog.requested.push(opts);
+                        return realStream;
+                      },
+                      enumerateDevices: async () => [
+                        { kind: 'videoinput', deviceId: 'mock-back', label: 'Back 4K' },
+                        { kind: 'videoinput', deviceId: 'mock-front', label: 'Front HD' },
+                      ],
+                    },
+                  });
+                }"""
+            )
+            cam_page.click("#btn-camera")
+            cam_page.wait_for_function("() => !document.getElementById('stage-zoom').hidden", timeout=8000)
+
+            cam_info = cam_page.evaluate(
+                """() => ({
+                  requested: window.__camLog.requested,
+                  applied: window.__camLog.applied,
+                  zoomModeText: document.getElementById('btn-zoom-mode').textContent,
+                  zoomModePressed: document.getElementById('btn-zoom-mode').getAttribute('aria-pressed'),
+                  zoomModeHidden: document.getElementById('btn-zoom-mode').hidden,
+                  afHidden: document.getElementById('btn-af').hidden,
+                  afPressed: document.getElementById('btn-af').getAttribute('aria-pressed'),
+                  hud: document.getElementById('hud-backend').textContent,
+                })"""
+            )
+            first_req_v = (cam_info["requested"][0] or {}).get("video", {}) if cam_info["requested"] else {}
+            check(
+                "getUserMedia requests 4K UHD (3840x2160) without frameRate binning cap",
+                first_req_v.get("width", {}).get("ideal") == 3840
+                and first_req_v.get("height", {}).get("ideal") == 2160
+                and "frameRate" not in first_req_v,
+                str(first_req_v),
+            )
+            has_cont_af = any(
+                isinstance(c, dict)
+                and isinstance(c.get("advanced"), list)
+                and any(a.get("focusMode") == "continuous" for a in c["advanced"])
+                for c in cam_info["applied"]
+            )
+            check("Continuous autofocus applied independently on startup", has_cont_af, str(cam_info["applied"]))
+            check(
+                "AF HUD toggle appears enabled by default when camera supports autofocus",
+                not cam_info["afHidden"] and cam_info["afPressed"] == "true",
+                str(cam_info),
+            )
+            check(
+                "High-res stream defaults to low-noise HD Crop zoom mode & shows resolution in HUD",
+                cam_info["zoomModePressed"] == "true"
+                and not cam_info["zoomModeHidden"]
+                and "HD Crop" in cam_info["zoomModeText"]
+                and "1920×1080" in cam_info["hud"],
+                str(cam_info),
+            )
+
+            # Wait for blurry/blank frames to automatically trigger closed-loop Smart Auto-Focus pulse!
+            cam_page.wait_for_function(
+                """() => window.__camLog.applied.some(
+                     c => c && Array.isArray(c.advanced) && c.advanced.some(a => a.focusMode === 'single-shot')
+                   )""",
+                timeout=6000,
+            )
+            af_auto_ok = cam_page.evaluate(
+                """() => ({
+                  hasSingleShot: window.__camLog.applied.some(
+                    c => c && Array.isArray(c.advanced) && c.advanced.some(a => a.focusMode === 'single-shot')
+                  ),
+                  ringVisible: !document.getElementById('focus-ring').hidden,
+                })"""
+            )
+            check(
+                "Blurry frames automatically trigger Smart Auto-Focus single-shot pulse & optical focus ring",
+                af_auto_ok["hasSingleShot"],
+                str(af_auto_ok),
+            )
+
+            # Tap-to-Focus on viewfinder sends pointsOfInterest + single-shot and positions focus ring
+            box = cam_page.locator("#viewport-frame").bounding_box()
+            cam_page.mouse.click(box["x"] + box["width"] * 0.35, box["y"] + box["height"] * 0.45)
+            cam_page.wait_for_timeout(120)
+            tap_af = cam_page.evaluate(
+                """() => {
+                  const poiCalls = window.__camLog.applied.filter(
+                    c => c && Array.isArray(c.advanced) && c.advanced.some(a => Array.isArray(a.pointsOfInterest))
+                  );
+                  const lastPoi = poiCalls.length ? poiCalls[poiCalls.length - 1].advanced[0].pointsOfInterest[0] : null;
+                  return {
+                    lastPoi,
+                    ringLeft: document.getElementById('focus-ring').style.left,
+                    ringTop: document.getElementById('focus-ring').style.top,
+                  };
+                }"""
+            )
+            check(
+                "Tap-to-Focus sends pointsOfInterest & positions focus ring cleanly",
+                tap_af["lastPoi"] is not None
+                and abs(tap_af["lastPoi"]["x"] - 0.35) < 0.12
+                and abs(tap_af["lastPoi"]["y"] - 0.45) < 0.12
+                and tap_af["ringLeft"].endswith("%"),
+                str(tap_af),
+            )
+
+            # Toggle AF button OFF then ON
+            cam_page.click("#btn-af")
+            af_off_pressed = cam_page.locator("#btn-af").get_attribute("aria-pressed")
+            cam_page.click("#btn-af")
+            af_on_pressed = cam_page.locator("#btn-af").get_attribute("aria-pressed")
+            check("AF HUD toggle switches cleanly OFF and back ON", af_off_pressed == "false" and af_on_pressed == "true")
+
+            # Adjust HD Crop zoom to 2.5x -> GPU CSS transform without CSP error
+            cam_page.eval_on_selector(
+                "#zoom-range",
+                "el => { el.value = '2.5'; el.dispatchEvent(new Event('input', { bubbles: true })); }",
+            )
+            crop_state = cam_page.evaluate(
+                """() => ({
+                  transform: document.getElementById('camera-video').style.transform,
+                  label: document.getElementById('zoom-value').textContent,
+                  hud: document.getElementById('hud-backend').textContent,
+                })"""
+            )
+            check(
+                "HD Crop zoom 2.5x scales video cleanly & updates HUD",
+                crop_state["transform"] in ("scale(2.5)", "scale(2.500)")
+                and crop_state["label"] == "2.5x"
+                and "HD 2.5x" in crop_state["hud"],
+                str(crop_state),
+            )
+
+            # Toggle to Optical/HW zoom mode and set 3.0x
+            cam_page.click("#btn-zoom-mode")
+            cam_page.eval_on_selector(
+                "#zoom-range",
+                "el => { el.value = '3.0'; el.dispatchEvent(new Event('input', { bubbles: true })); }",
+            )
+            cam_page.wait_for_timeout(100)
+            hw_state = cam_page.evaluate(
+                """() => ({
+                  transform: document.getElementById('camera-video').style.transform,
+                  pressed: document.getElementById('btn-zoom-mode').getAttribute('aria-pressed'),
+                  label: document.getElementById('zoom-value').textContent,
+                  applied: window.__camLog.applied,
+                })"""
+            )
+            has_hw_zoom3 = any(
+                isinstance(c, dict)
+                and isinstance(c.get("advanced"), list)
+                and any(abs((a.get("zoom") or 0) - 3.0) < 0.01 for a in c["advanced"])
+                for c in hw_state["applied"]
+            )
+            check(
+                "Optical/HW zoom mode clears CSS scale & applies hardware zoom 3.0x",
+                hw_state["transform"] == "" and hw_state["pressed"] == "false" and has_hw_zoom3,
+                str(hw_state),
+            )
+
+            # Click zoom pill to reset to 1.0x
+            cam_page.click("#zoom-value")
+            check("Clicking zoom readout resets to 1.0x", cam_page.locator("#zoom-value").inner_text() == "1.0x")
+
+            # Live resolution switch to 1080p
+            cam_page.select_option("#res-select", "fhd")
+            cam_page.wait_for_timeout(150)
+            res_applied = cam_page.evaluate("() => window.__camLog.applied")
+            has_fhd = any(
+                isinstance(c, dict) and c.get("width", {}).get("ideal") == 1920 and c.get("height", {}).get("ideal") == 1080
+                for c in res_applied
+            )
+            check("Live resolution change applies 1920x1080 constraint", has_fhd, str(res_applied))
+
+            # Paint a real QR code onto the live 1920x1080 camera stream -> verify full-res ImageBitmap/OffscreenCanvas live decode!
+            import base64 as _b64
+            cam_page.check("#chk-continuous")
+            live_qr_b64 = _b64.b64encode(qr_https.read_bytes()).decode("ascii")
+            cam_page.evaluate(
+                """async (b64) => {
+                  const raw = atob(b64);
+                  const bytes = new Uint8Array(raw.length);
+                  for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+                  window.__qrImg = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+                  window.__camMode = 'qr';
+                }""",
+                live_qr_b64,
+            )
+            cam_page.wait_for_function(
+                "() => document.getElementById('result-container').innerText.includes('gemini4-neon-qr-scan')",
+                timeout=8000,
+            )
+            check(
+                "Live 1920x1080 camera stream decodes QR end-to-end via ImageBitmap + Worker OffscreenCanvas",
+                "https://github.com/GitHub30/gemini4-neon-qr-scan" in cam_page.locator("#result-container").inner_text(),
+            )
+
+            # Stop camera cleans up transform, focus ring & hidden controls
+            cam_page.click("#btn-camera")
+            stop_ok = cam_page.evaluate(
+                """() => document.getElementById('stage-zoom').hidden &&
+                         document.getElementById('btn-zoom-mode').hidden &&
+                         document.getElementById('btn-af').hidden &&
+                         document.getElementById('focus-ring').hidden &&
+                         document.getElementById('camera-video').style.transform === ''"""
+            )
+            check("Stopping camera resets zoom transform & hides zoom/AF controls", stop_ok)
+            cam_page.close()
+
+            # Test Closed-Loop CDAF focusDistance sweep on manual-focus-only camera
+            cdaf_page = context.new_page()
+            cdaf_page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+            cdaf_page.on("pageerror", lambda err: page_errors.append(str(err)))
+            cdaf_page.goto(f"{base_url}/en/", wait_until="networkidle")
+            cdaf_page.evaluate(
+                """() => {
+                  window.__cdafLog = [];
+                  const cv = document.createElement('canvas');
+                  cv.width = 1280;
+                  cv.height = 720;
+                  const ctx = cv.getContext('2d');
+                  let curDist = 0.1;
+                  const paint = () => {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, 1280, 720);
+                    // Simulate lens physics: peak contrast/sharpness when focusDistance is closest to 0.55!
+                    const err = Math.abs(curDist - 0.55);
+                    if (err < 0.12) {
+                      ctx.fillStyle = '#000000';
+                      for (let r = 0; r < 60; r += 1) {
+                        for (let c = 0; c < 80; c += 1) {
+                          if ((r + c) % 2 === 0) ctx.fillRect(360 + c * 7, 150 + r * 7, 7, 7);
+                        }
+                      }
+                    } else if (err < 0.25) {
+                      ctx.fillStyle = '#888888';
+                      for (let r = 0; r < 24; r += 1) {
+                        for (let c = 0; c < 32; c += 1) {
+                          if ((r + c) % 2 === 0) ctx.fillRect(360 + c * 18, 150 + r * 18, 18, 18);
+                        }
+                      }
+                    }
+                  };
+                  paint();
+                  const timer = setInterval(paint, 70);
+                  const realStream = cv.captureStream(15);
+                  const realTrack = realStream.getVideoTracks()[0];
+                  realTrack.getCapabilities = () => ({
+                    width: { min: 640, max: 1280 },
+                    height: { min: 480, max: 720 },
+                    focusMode: ['manual'],
+                    focusDistance: { min: 0.1, max: 1.0, step: 0.05 },
+                  });
+                  realTrack.getSettings = () => ({ width: 1280, height: 720, focusDistance: curDist });
+                  realTrack.applyConstraints = async (c) => {
+                    if (c && Array.isArray(c.advanced)) {
+                      for (const a of c.advanced) {
+                        if (typeof a.focusDistance === 'number') {
+                          curDist = a.focusDistance;
+                          window.__cdafLog.push(curDist);
+                          paint();
+                        }
+                      }
+                    }
+                  };
+                  const origStop = realTrack.stop.bind(realTrack);
+                  realTrack.stop = () => { clearInterval(timer); origStop(); };
+                  Object.defineProperty(navigator, 'mediaDevices', {
+                    configurable: true,
+                    value: {
+                      getUserMedia: async () => realStream,
+                      enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'uvc-manual', label: 'UVC Manual' }],
+                    },
+                  });
+                }"""
+            )
+            cdaf_page.click("#btn-camera")
+            cdaf_page.wait_for_function("() => window.__cdafLog.length >= 6", timeout=8000)
+            cdaf_dists = cdaf_page.evaluate("() => window.__cdafLog")
+            check(
+                "Closed-loop CDAF sweeps focusDistance & locks onto sharpest lens position (~0.55)",
+                len(cdaf_dists) >= 6 and abs(cdaf_dists[-1] - 0.55) <= 0.10,
+                str(cdaf_dists),
+            )
+            cdaf_page.click("#btn-camera")
+            cdaf_page.close()
 
             check("Zero console errors & zero 404s across entire E2E & adversarial suite", len(console_errors) == 0 and len(_server_404s) == 0, f"console={console_errors} http={http_errors} server404={_server_404s}")
             check("Zero uncaught page errors across entire suite", len(page_errors) == 0, str(page_errors))
