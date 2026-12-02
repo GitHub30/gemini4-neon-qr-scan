@@ -190,7 +190,7 @@ from PIL import Image
 from python.neonqr import Scanner, MultiFrameScanner, ScanMode
 
 scanner = Scanner()
-results = scanner.scan_pil(Image.open("blurry_tiny_qr.png"), mode=ScanMode.ROBUST)
+results = scanner.scan(Image.open("blurry_tiny_qr.png"), mode=ScanMode.ROBUST)
 for r in results:
     print(r.text, r.version, f"{r.decode_time_ms:.2f} ms")
 ```
